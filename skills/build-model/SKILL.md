@@ -142,10 +142,26 @@ A part placement is one line:
 - **Steps:** put `0 STEP` after each group of parts that makes one build step.
   Each step adds parts that attach to what is already built. Keep a step to 8 added
   parts or fewer.
+- **Every part a step adds must show in its picture.** The booklet draws each step from
+  one camera, so a step must not hide its own parts:
+  - Build from the bottom up. Give a step parts from one layer, plus parts from the
+    layer directly above only where they are needed to join the pieces below, and
+    only if they cover at most half of each part beneath them. Never stack three
+    layers in one step: the top layer hides the bottom one.
+  - A step that slides a part under parts placed earlier, or that adds parts on the
+    side facing away from the camera, needs its own view (see **View**).
+  - Smooth undersides, such as inverted tiles under a hull, go last in their
+    section, in steps drawn from below.
+  - When a generator writes the steps, it must apply these rules itself: grouping
+    parts only by "touches what is built" stacks several layers into one step.
+- **View:** `0 ROTSTEP <x> <y> <z> ABS` turns the camera for the steps after it, and
+  `0 ROTSTEP END` returns to the default view. A `ROTSTEP` line also ends the current
+  step, like `0 STEP`, so put it in place of the `0 STEP` that ends the step before the
+  one you want turned. `x` tilts the camera and `y` turns it around the model, both in
+  degrees from the default front-left view from above: `0 ROTSTEP -60 0 0 ABS` looks
+  from below, and `0 ROTSTEP 0 180 0 ABS` looks from the far side.
 - **Step text:** put one `0 // <sentence>` line inside each step. It becomes that step's
   text in the `.md` file.
-- **View:** `0 ROTSTEP <x> <y> <z> ABS` turns the camera for the steps after it, and
-  `0 ROTSTEP END` returns to the default view.
 - **Header:** start the file with `0 <Model title>`, `0 Name: <name>.ldr`, and
   `0 Author: brick-art`.
 
@@ -184,10 +200,20 @@ size. The totals must match the `render_model` tally.
   reference does. Use it only after
   you check in the render that the part really attaches, and tell the user which parts
   you accepted (the `accepted` list names them).
-- **Non-blocking findings.** `unverified` means a connection could not be checked: no
-  connection data but touching the model, a possible overlap, contact with a part that
-  has no data, or a part hidden from the camera. A part with no connection data that
-  touches nothing is `floating`, not `unverified`. `large-step` means a step adds more than 8 parts
+- **Hidden parts.** An `unverified` finding whose message ends "new part is hidden from
+  the camera" is a defect, not a note: that step's picture lists a part it does not
+  show, and a builder cannot follow it. Don't dismiss these as harmless, even when the
+  hidden parts are underside parts. Fix each one by regrouping the steps or giving the
+  step its own view (see "LDraw model format"), and run the tool again until there are
+  none.
+- **Look at the pictures.** The findings are not enough on their own. Before you
+  deliver, open at least the first three step images and a sample from each section,
+  and compare each picture with its `parts` list. Every listed part must be visible in
+  the picture.
+- **Non-blocking findings.** `unverified` also means a connection could not be checked:
+  no connection data but touching the model, a possible overlap, or contact with a
+  part that has no data. A part with no connection data that touches nothing is
+  `floating`, not `unverified`. `large-step` means a step adds more than 8 parts
   (a warning) or is too crowded for one page (blocking: the page would clip it, so split the
   step). Report both kinds to the user, and split large steps when you can.
 - **Unchecked.** When `checked` is `false`, the parts database was not available and
