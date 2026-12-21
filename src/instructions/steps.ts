@@ -13,7 +13,8 @@ export interface Placement {
   pos: Vec3;           // world position, LDU
   rot: Mat3;           // world rotation, row-major
   source: { file: string; line: number }; // file name and 1-based line of the type-1 line
-  accepted: boolean;   // preceded by 0 !BRICKART CONNECTED
+  accepted: boolean;   // preceded by 0 !BRICKART CONNECTED, or inside a nested submodel whose reference was
+  inherited?: boolean; // accepted only through that reference, not on the part's own line
 }
 export interface Callout {
   file: string;              // submodel file name
@@ -180,7 +181,7 @@ export function parseSteps(modelPath: string, opts: { isLibraryPart: (file: stri
       // CONNECTED before a nested submodel reference accepts every part it expands to, so the
       // override still works inside a callout's mini-steps.
       const parts = sub ? flatten(sub, ev.ref.file, ev.ref.frame, depth + 1).flat() : [placement(ev.ref, file)];
-      groups[groups.length - 1]!.push(...(ev.ref.accepted ? parts.map((p) => ({ ...p, accepted: true })) : parts));
+      groups[groups.length - 1]!.push(...(ev.ref.accepted ? parts.map((p) => (p.accepted ? p : { ...p, accepted: true, inherited: true })) : parts));
     }
     return groups.filter((g) => g.length > 0);
   };

@@ -413,6 +413,21 @@ test('a hinge knuckle is checked inside an accepted sub-assembly, and accepting 
   assert.deepEqual(check(files(['0 !BRICKART CONNECTED'])).findings, []);
 });
 
+test('accepting a nested submodel does not exempt its parts from the hinge knuckle check', () => {
+  const brick = (mark: string[] = []) => [...mark, box(10, -24, 0, undefined, 'bridge.dat')];
+  const hinge = (mark: string[] = []) => [...mark, box(0, 0, 0, undefined, 'hinge.dat')];
+  const nested = (first: string[], second: string[]) => check({
+    'model.ldr': [box(500), '0 STEP', '0 !BRICKART CONNECTED', box(0, 0, 0, undefined, 'outer.ldr')],
+    'outer.ldr': ['0 !BRICKART CONNECTED', box(0, 0, 0, undefined, 'first.ldr'), '0 STEP', '0 !BRICKART CONNECTED', box(0, 0, 0, undefined, 'second.ldr')],
+    'first.ldr': first, 'second.ldr': second,
+  }).findings.map((f) => f.kind);
+  assert.deepEqual(nested(brick(), hinge()), ['overlap']);   // the hinge goes on second
+  assert.deepEqual(nested(hinge(), brick()), ['overlap']);   // the hinge is already there
+  // Accepting the part itself still overrides it, on either side.
+  assert.deepEqual(nested(brick(), hinge(['0 !BRICKART CONNECTED'])), []);
+  assert.deepEqual(nested(brick(['0 !BRICKART CONNECTED']), hinge()), []);
+});
+
 test('the two halves of a hinge share a knuckle without an overlap', () => {
   const r = check({ 'model.ldr': [box(0, 0, 0, undefined, 'hinge.dat'), '0 STEP', '0 !BRICKART CONNECTED', box(60, 0, 0, '-1 0 0 0 1 0 0 0 -1', 'hinge.dat')] });
   assert.deepEqual(r.findings, []);

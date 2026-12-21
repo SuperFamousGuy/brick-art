@@ -241,6 +241,8 @@ class SpatialHash<T> {
 }
 
 const fmt = (v: Vec3) => `(${v.map((n) => Math.round(n * 100) / 100).join(', ')})`;
+/** True when the part's own line was preceded by CONNECTED, not just a submodel it sits in. */
+const acceptedItself = (p: Placement) => p.accepted && !p.inherited;
 const named = (p: Placement) => `${p.part} (color ${p.color}) at ${fmt(p.pos)}`;
 
 /**
@@ -346,11 +348,12 @@ export function checkModel(model: StepModel, geom: GeometrySource): CheckResult 
         // for hinge knuckles; its parts were checked against each other in its own steps.
         const groupAccepted = step.free[u.i] && u.i >= step.loose;
         for (const q of u.members) {
-          if (q.p.accepted) { if (collect.has(q.p)) accepted.add(q.p); continue; }
-          if (!q.box) continue;
+          if (q.p.accepted && collect.has(q.p)) accepted.add(q.p);
+          if (!q.box || acceptedItself(q.p)) continue;
           for (const o of solids.query(q.box)) {
-            // Checked even for parts that share a stud and for accepted groups: neither makes room for a knuckle.
-            const hinge = o.p.accepted ? null
+            // Checked even for parts that share a stud and for accepted groups: neither makes room for a
+            // knuckle. Only a CONNECTED line on the part itself overrides it.
+            const hinge = acceptedItself(o.p) ? null
               : q.knuckles.some((k) => knuckleHits(k, o)) ? q : o.knuckles.some((k) => knuckleHits(k, q)) ? o : null;
             if (hinge) {
               report('overlap', section, step.number, q.p, hinge === q
@@ -358,7 +361,7 @@ export function checkModel(model: StepModel, geom: GeometrySource): CheckResult 
                 : `runs into the hinge knuckle of ${named(o.p)}; a knuckle stands about half a plate above its plate, so leave that space open`);
               continue;
             }
-            if (groupAccepted) continue;
+            if (groupAccepted || q.p.accepted) continue;
             const kind = overlap(q, o);
             if (kind === 'overlap') report('overlap', section, step.number, q.p, `overlaps ${named(o.p)}`);
             if (kind === 'possible') report('unverified', section, step.number, q.p, `has a possible overlap with ${named(o.p)}, sharing less than half the smaller part's grid cells`);
