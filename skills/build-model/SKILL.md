@@ -154,6 +154,10 @@ A part placement is one line:
     section, in steps drawn from below.
   - When a generator writes the steps, it must apply these rules itself: grouping
     parts only by "touches what is built" stacks several layers into one step.
+- **Every part must go on by hand.** A part goes on from above or from below, so when its
+  step comes, one of those two directions must be free. Never leave a gap that is closed
+  above and below for a later part: `render_instructions` does not check this. When a
+  generator writes the steps, have it check every part for this too.
 - **View:** `0 ROTSTEP <x> <y> <z> ABS` turns the camera for the steps after it, and
   `0 ROTSTEP END` returns to the default view. A `ROTSTEP` line also ends the current
   step, like `0 STEP`, so put it in place of the `0 STEP` that ends the step before the
@@ -161,7 +165,9 @@ A part placement is one line:
   degrees from the default front-left view from above: `0 ROTSTEP -60 0 0 ABS` looks
   from below, and `0 ROTSTEP 0 180 0 ABS` looks from the far side.
 - **Step text:** put one `0 // <sentence>` line inside each step. It becomes that step's
-  text in the `.md` file.
+  text in the booklet and the `.md` file, so write what the builder does in that step: turn
+  the model over, where the new parts go, and which way hinges or side studs face. Name
+  only parts this step adds. Keep it under about 200 characters.
 - **Header:** start the file with `0 <Model title>`, `0 Name: <name>.ldr`, and
   `0 Author: brick-art`.
 
@@ -184,6 +190,11 @@ size. The totals must match the `render_model` tally.
 - **Blocked.** Findings of kind `floating`, `overlap`, and `off-grid` block the build.
   The status is `blocked`, no PDF is written, and any PDF from an earlier run is
   removed. Fix each one in the `.ldr` file and run the tool again.
+- **Hinge knuckles.** The knuckle of a locking (click) hinge stands about half a plate above
+  its plate, past the plate's end. Leave the space over and around it open, or let it stick
+  out past the bricks above. A part in the way is an `overlap` finding that names the
+  knuckle, even when the two parts share a stud or the sub-assembly is accepted. Some hinge
+  parts have no hinge data and are not checked, so look at those yourself.
 - **Floating clusters.** A `floating` (or `off-grid`) finding covers one cluster: the
   parts of one step that connect to each other but not to the model. Its message gives
   the part count, up to 5 parts with color and position, and either "first joins the
@@ -206,6 +217,9 @@ size. The totals must match the `render_model` tally.
   hidden parts are underside parts. Fix each one by regrouping the steps or giving the
   step its own view (see "LDraw model format"), and run the tool again until there are
   none.
+- **Close-ups.** Each step also has a close-up, `<name>-step-NN-closeup.png` (`closeup` in the
+  step), with earlier parts grey and each kind of new part in its own colour. A finding that
+  ends "new part is hard to see in the close-up" is a defect too: fix it the same way.
 - **Look at the pictures.** The findings are not enough on their own. Before you
   deliver, open at least the first three step images and a sample from each section,
   and compare each picture with its `parts` list. Every listed part must be visible in
@@ -222,7 +236,8 @@ size. The totals must match the `render_model` tally.
 ## Instructions
 
 Generate the instruction section of `<name>.md` from the `steps` the tool returns. For
-each step, write its number, its `text`, the embedded image `<name>-step-NN.png`, its
+each step, write its number, its `text`, the embedded images `<name>-step-NN.png` and
+`<name>-step-NN-closeup.png`, its
 `parts`, and its `inserts`. `parts` are the parts the step adds by hand: loose parts
 and callout parts, counted over every callout instance. Each entry in `inserts` is a
 sub-assembly added whole: write "add sub-assembly <section>" (with "Nx" when

@@ -12,7 +12,6 @@ export const GRID_COLS = 3;
 export const GRID_ROWS = 2;
 /** Part icons per parts page (6 columns by 4 rows). */
 export const PARTS_PER_PAGE = 24;
-const BIG_LOOSE = 4;
 
 export interface Placed { row: number; col: number; rows: number; cols: number }
 
@@ -60,7 +59,7 @@ export function placeCells(spans: Span[]): Placed[] | null {
 }
 
 export function cellSpan(step: Step): Span {
-  if (step.callouts.length === 0 && step.inserts.length === 0 && step.loose.length <= BIG_LOOSE) return 1;
+  if (planCell(step, 1).fits) return 1;
   if (planCell(step, 2).fits) return 2;
   return planCell(step, 4).fits ? 4 : 3;
 }

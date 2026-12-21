@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { runPage } from '../render/serve.ts';
 import type { ZipIndex } from '../render/zip-index.ts';
 import type { Vec3 } from '../types.ts';
+import { closeupColors, closeupView } from './closeup.ts';
 import { DEFAULT_VIEW, type Placement, type StepModel } from './steps.ts';
 
 export interface Shot {
@@ -15,6 +16,7 @@ export interface Shot {
   marks: Vec3[];              // world points to project (callout attach points)
   watch: [number, number];    // index range of new parts whose visible pixels to count
   width: number; height: number;
+  tint?: string[];            // close-up: colour of each `watch` part; everything else is grey, and the camera fits the watch parts
 }
 /**
  * One rendered shot. `marks` are the projected `Shot.marks`, in PNG pixels (the PNG is twice the
@@ -49,6 +51,7 @@ export function stepDigits(model: StepModel): number {
   return total >= 100 ? 3 : 2;
 }
 export const stepShotName = (step: number, digits: number) => `step-${String(step).padStart(digits, '0')}`;
+export const closeupShotName = (step: number, digits: number) => `closeup-${String(step).padStart(digits, '0')}`;
 export const calloutShotName = (step: number, digits: number, callout: number, mini: number) =>
   `callout-${String(step).padStart(digits, '0')}-${callout}-${mini}`;
 /** `part-<part>-<color>`; characters outside [A-Za-z0-9_-] are written as `_<hex>`. */
@@ -58,7 +61,8 @@ export const iconShotName = (part: string, color: number) =>
 /**
  * The flattened models and the shot list for a booklet: one model per section (its steps' parts in
  * order), one for every callout, and one for the part icons. Step shots fit the camera to the whole
- * section, so the framing stays put while parts appear. A step shot's marks are its callouts' attach
+ * section, so the framing stays put while parts appear. Each is followed by a close-up of the step's new
+ * parts, tinted by `closeupColors` against a grey model. A step shot's marks are its callouts' attach
  * points, callout by callout and instance by instance (`step.callouts.flatMap((c) => c.attach)`).
  */
 export function planShots(model: StepModel, sizes: ShotSizes): { models: Map<string, string>; shots: Shot[] } {
@@ -82,6 +86,13 @@ export function planShots(model: StepModel, sizes: ShotSizes): { models: Map<str
         view: step.view, marks: step.callouts.flatMap((c) => c.attach), watch: [start, end],
         width: sizes.step[0], height: sizes.step[1],
       });
+      if (step.added.length > 0) {
+        shots.push({
+          name: closeupShotName(step.number, digits), model: name, visible: [0, end], frame: [start, end],
+          view: closeupView(step.view), marks: step.callouts.flatMap((c) => c.attach), watch: [start, end], tint: closeupColors(step).added,
+          width: sizes.step[0], height: sizes.step[1],
+        });
+      }
       step.callouts.forEach((callout, ci) => {
         const base = calloutParts.length;
         const all = callout.miniSteps.flat();
@@ -131,7 +142,7 @@ export function planShots(model: StepModel, sizes: ShotSizes): { models: Map<str
 
 /**
  * Renders every step, callout mini-step, and part icon of a booklet in the manual style. Step PNGs
- * go to `<outDir>/<stem>-step-NN.png`; callout and icon PNGs, and the flattened models, go to the
+ * go to `<outDir>/<stem>-step-NN.png` and their close-ups to `<stem>-step-NN-closeup.png`; callout and icon PNGs, and the flattened models, go to the
  * working folder `<outDir>/.<stem>-instructions/`. Returns the results by shot name, in shot order.
  */
 export async function renderShots(opts: {
@@ -152,7 +163,9 @@ export async function renderShots(opts: {
     files.set(`/model/${name}`, path);
   }
   const byName = new Map(shots.map((s) => [s.name, s]));
-  const pngPath = (s: Shot) => s.name.startsWith('step-') ? join(outDir, `${opts.stem}-${s.name}.png`) : join(work, `${s.name}.png`);
+  const pngPath = (s: Shot) => s.name.startsWith('step-') ? join(outDir, `${opts.stem}-${s.name}.png`)
+    : s.name.startsWith('closeup-') ? join(outDir, `${opts.stem}-${s.name.replace('closeup-', 'step-')}-closeup.png`)
+      : join(work, `${s.name}.png`);
   const pngs = new Set<string>();
   const data = new Map<string, { marks: [number, number][]; hiddenParts: number[] }>();
 
