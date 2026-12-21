@@ -32,7 +32,28 @@ export function closeupColors(step: Step): CloseupColors {
   return { loose, callouts, inserts, added };
 }
 
-/** The close-up looks from the step's own side, but steeper, so parts do not hide behind each other. */
-export function closeupView(view: { yaw: number; pitch: number }): { yaw: number; pitch: number } {
-  return { yaw: view.yaw, pitch: view.pitch < 0 ? -58 : 52 };
+interface View { yaw: number; pitch: number }
+
+/**
+ * The same camera with its pitch in -90..90. A ROTSTEP can turn the camera past straight up or down,
+ * which puts it on the model's other side: pitch 210 at yaw 0 is pitch -30 at yaw 180.
+ */
+export function normalizeView(view: View): View {
+  const pitch = ((view.pitch + 180) % 360 + 360) % 360 - 180;
+  if (Math.abs(pitch) <= 90) return { yaw: view.yaw, pitch };
+  return { yaw: view.yaw + 180, pitch: (pitch > 0 ? 180 : -180) - pitch };
+}
+
+/** True when a step is drawn from under the model. */
+export function fromBelow(view: View): boolean {
+  return normalizeView(view).pitch < 0;
+}
+
+/**
+ * The close-up looks from the step's own side, but at least this steep, so parts do not hide behind
+ * each other. A step that is already steeper keeps its angle.
+ */
+export function closeupView(view: View): View {
+  const { yaw, pitch } = normalizeView(view);
+  return { yaw, pitch: pitch < 0 ? Math.min(pitch, -58) : Math.max(pitch, 52) };
 }

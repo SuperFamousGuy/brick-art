@@ -3,10 +3,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { checkModel } from '../../src/instructions/check.ts';
+import { checkModel, findKnuckleClashes } from '../../src/instructions/check.ts';
 import type { GeometrySource, PartGeom } from '../../src/instructions/geometry.ts';
 import type { Vec3 } from '../../src/types.ts';
-import { parseSteps } from '../../src/instructions/steps.ts';
+import { parseSteps, type Placement } from '../../src/instructions/steps.ts';
 
 const dirs: string[] = [];
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
@@ -416,4 +416,16 @@ test('a hinge knuckle is checked inside an accepted sub-assembly, and accepting 
 test('the two halves of a hinge share a knuckle without an overlap', () => {
   const r = check({ 'model.ldr': [box(0, 0, 0, undefined, 'hinge.dat'), '0 STEP', '0 !BRICKART CONNECTED', box(60, 0, 0, '-1 0 0 0 1 0 0 0 -1', 'hinge.dat')] });
   assert.deepEqual(r.findings, []);
+});
+
+test('a hinge knuckle is caught in the strip past the last whole grid cell', () => {
+  // 28 wide is one 20-wide cell plus 8 LDU that the cell stands for; only that strip reaches the knuckle.
+  const wide: PartGeom = { ...BOX, bounds: { min: [-10, 0, -10], max: [18, 24, 10] } };
+  const source: GeometrySource = { ...geom, get: (f) => (f === 'wide.dat' ? wide : geom.get(f)) };
+  const at = (x: number) => findKnuckleClashes([
+    { part: 'hinge.dat', color: 4, pos: [0, 0, 0], rot: [1, 0, 0, 0, 1, 0, 0, 0, 1] },
+    { part: 'wide.dat', color: 4, pos: [x, -24, 0], rot: [1, 0, 0, 0, 1, 0, 0, 0, 1] },
+  ] as Placement[], source).length;
+  assert.equal(at(10), 1);   // body spans x 0..28; the knuckle starts at x 24
+  assert.equal(at(2), 0);    // body spans x -8..20
 });

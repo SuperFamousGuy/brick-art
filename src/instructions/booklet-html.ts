@@ -5,7 +5,7 @@ import {
   BOX_W, BOX_X, COL_GAP, COL_W, ITEM_H, ITEM_W, PAD, ROW_GAP, ROW_H, STRIP_ITEM_H, STRIP_ITEM_W, planCell,
 } from './cell-plan.ts';
 import { PARTS_PER_PAGE, placeCells, type Cell, type Page } from './layout.ts';
-import { closeupColors } from './closeup.ts';
+import { closeupColors, fromBelow } from './closeup.ts';
 import {
   calloutShotName, closeupShotName, DEFAULT_SHOT_SIZES, iconShotName, PIXEL_RATIO, stepDigits, stepShotName, type ShotResult,
 } from './render-steps.ts';
@@ -77,7 +77,7 @@ function stepCell(ctx: Ctx, step: Step, cell: Cell, at: { row: number; col: numb
   // Close-up: the same step zoomed in, new parts in the colours of the bars in the parts box.
   const cu = plan.closeup;
   parts.push(`<div class="stepimg closeup" style="left:${n(cu.x)}in;top:${n(cu.y)}in;width:${n(cu.w)}in;height:${n(cu.h)}in">`
-    + `${img(ctx.shots.get(closeupShotName(step.number, ctx.digits)), 'shot')}${step.view.pitch < 0 ? '<span class="under">from below</span>' : ''}</div>`);
+    + `${img(ctx.shots.get(closeupShotName(step.number, ctx.digits)), 'shot')}${fromBelow(step.view) ? '<span class="under">from below</span>' : ''}</div>`);
   if (step.text) {
     const t = plan.note;
     parts.push(`<div class="note" style="left:${n(t.x)}in;top:${n(t.y)}in;width:${n(t.w)}in;height:${n(t.h)}in">${esc(step.text)}</div>`);

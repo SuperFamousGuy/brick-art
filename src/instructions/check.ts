@@ -119,8 +119,9 @@ function cellBoxes(q: Placed): Box[] {
 }
 
 /**
- * Filled cells of a part in its own frame, cut to its body: a grid cell can reach past the part's
- * bounds, and the grid's top layer holds the studs. Without a grid, the body box.
+ * Filled cells of a part in its own frame, fitted to its body. The grid has a whole number of cells,
+ * so its last cell on each axis can stop short of the part's bounds (it stands for everything up to
+ * them) or reach past them, and its top layer holds the studs. Without a grid, the body box.
  */
 function bodyBoxes(q: Placed): Box[] {
   if (q.body) return q.body;
@@ -133,7 +134,8 @@ function bodyBoxes(q: Placed): Box[] {
     ? grid.flatMap((layer, y) => layer.flatMap((row, z) => row.flatMap((filled, x) => {
         if (!filled) return [];
         const lo: Vec3 = [bounds.min[0] + x * CELL[0], bounds.min[1] + y * CELL[1], bounds.min[2] + z * CELL[2]];
-        return [{ min: lo, max: [lo[0] + CELL[0], lo[1] + CELL[1], lo[2] + CELL[2]] as Vec3 }];
+        const last = [x === row.length - 1, y === grid.length - 1, z === layer.length - 1];
+        return [{ min: lo, max: lo.map((v, k) => last[k] ? Math.max(v + CELL[k]!, bounds.max[k]!) : v + CELL[k]!) as Vec3 }];
       })))
     : [{ min: bounds.min, max: bounds.max }];
   q.body = cells.map((c) => shrink({

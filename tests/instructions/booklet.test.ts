@@ -177,6 +177,8 @@ test('each step shows its close-up, with bars in the close-up colours under its 
   assert.ok(!html.includes('from below<'));
   step.view = { yaw: -35, pitch: -30 };
   assert.ok(build(fakeModel([section('test', [step])])).includes('from below<'));
+  step.view = { yaw: -35, pitch: 210 };   // turned right over
+  assert.ok(build(fakeModel([section('test', [step])])).includes('from below<'));
 });
 
 test('long step text gets the lines it needs and still fits the column', () => {
