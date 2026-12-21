@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { GeometrySource, PartGeom } from '../../src/instructions/geometry.ts';
+import type { Placement, Section, Step, StepModel } from '../../src/instructions/steps.ts';
+import { strengthFindings, weakJoints } from '../../src/instructions/strength.ts';
+import type { Vec3 } from '../../src/types.ts';
+
+/** A w x 2 brick, 3 plates tall, with its origin at the top of its left end. */
+const brick = (w: number, sockets = true): PartGeom => {
+  const cols = Array.from({ length: w }, (_, i) => 10 + 20 * i).flatMap((x) => [-10, 10].map((z) => [x, z] as const));
+  return {
+    bounds: { min: [0, 0, -20], max: [20 * w, 24, 20] },
+    grid: Array.from({ length: 3 }, () => Array.from({ length: 2 }, () => new Array<number>(w).fill(1))),
+    connections: cols.flatMap(([x, z]) => [
+      { type: 'stud' as const, position: [x, 0, z] as Vec3, direction: [0, -1, 0] as Vec3 },
+      ...(sockets ? [{ type: 'stud_receptor' as const, position: [x, 24, z] as Vec3, direction: [0, 1, 0] as Vec3 }] : []),
+    ]),
+  };
+};
+const PARTS: Record<string, PartGeom> = {
+  'b2.dat': brick(2), 'b4.dat': brick(4), 'b8.dat': brick(8), 'nosocket.dat': brick(2, false), 'nodata.dat': { ...brick(2), connections: null },
+};
+const geom: GeometrySource = {
+  get: (f) => PARTS[f] ?? null,
+  compatible: (a, b) => (a === 'stud' && b === 'stud_receptor') || (a === 'stud_receptor' && b === 'stud'),
+};
+let line = 0;
+const at = (part: string, x: number, layer: number): Placement =>
+  ({ part, color: 4, pos: [x, -24 * layer, 0], rot: [1, 0, 0, 0, 1, 0, 0, 0, 1], source: { file: 'm.ldr', line: ++line }, accepted: false });
+/** `n` layers of one 4-wide brick, all with the same seams. */
+const tower = (x: number, n = 10) => Array.from({ length: n }, (_, i) => at('b4.dat', x, i));
+
+test('two stacks joined by one part on top are a weak joint', () => {
+  const cap = at('b2.dat', 60, 10);   // 2 studs on each tower
+  const [j, ...more] = weakJoints([...tower(0), ...tower(80), cap], [], geom);
+  assert.equal(more.length, 0);
+  assert.equal(j!.studs, 2);
+  assert.equal(j!.hub, cap);
+  assert.ok(j!.group.length >= 10);
+  assert.equal(j!.total, 21);
+});
+
+test('layers that cross the seam make it strong', () => {
+  const wall = Array.from({ length: 10 }, (_, i) => (i % 2 ? [at('b8.dat', 0, i)] : [at('b4.dat', 0, i), at('b4.dat', 80, i)])).flat();
+  assert.deepEqual(weakJoints(wall, [], geom), []);
+});
+
+test('small trim on a few studs is not reported', () => {
+  assert.deepEqual(weakJoints([...tower(0), at('b2.dat', 60, 10), at('b2.dat', 80, 11), at('b2.dat', 80, 12), at('b2.dat', 80, 13)], [], geom), []);
+});
+
+test('a joint the data cannot measure is not reported', () => {
+  for (const part of ['nodata.dat', 'nosocket.dat']) {
+    assert.deepEqual(weakJoints([...tower(0), ...tower(80), at(part, 60, 10)], [], geom), [], part);
+  }
+});
+
+test('stacks that nothing joins are left to the connection check', () => {
+  assert.deepEqual(weakJoints([...tower(0), ...tower(200)], [], geom), []);
+});
+
+const step = (number: number, loose: Placement[], insert: Placement[] = []): Step => ({
+  number, text: null, loose, callouts: [], added: [...loose, ...insert], view: { yaw: 0, pitch: 30 }, rotated: false,
+  inserts: insert.length ? [{ sectionId: 'sub', quantity: 1, parts: insert, attach: [0, 0, 0], accepted: false }] : [],
+});
+const model = (...sections: [string, Step[]][]): StepModel => ({
+  title: 'm', stem: 'm', parts: [], totalParts: 0,
+  sections: sections.map(([id, steps]): Section => ({ id, title: id, file: `${id}.ldr`, quantity: 1, steps })),
+});
+
+test('a finding warns without blocking, and names the section, the joint and the step that completes it', () => {
+  const cap = at('b2.dat', 60, 10);
+  const [f, ...more] = strengthFindings(model(['hull', [step(1, tower(0)), step(2, tower(80)), step(3, [cap])]], ['main', []]), geom);
+  assert.equal(more.length, 0);
+  assert.deepEqual([f!.kind, f!.blocking, f!.section, f!.step], ['weak-joint', false, 'hull', 3]);
+  assert.match(f!.message, /of the 21 parts in sub-assembly hull are held to the rest by only 2 studs, all on b2\.dat/);
+});
+
+test('an inserted sub-assembly counts as one piece: its own joints are checked in its own section', () => {
+  const sub = [...tower(0), ...tower(80), at('b2.dat', 60, 10)];
+  assert.deepEqual(strengthFindings(model(['main', [step(1, [], sub)]]), geom), []);
+});

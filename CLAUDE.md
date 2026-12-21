@@ -53,7 +53,8 @@ browser, reading parts straight from the LDraw library zip (`src/render/`). The
 
 The `render_instructions` MCP tool (`src/instructions/`) checks every step for
 floating, overlapping, and off-grid parts, then builds the PDF booklet and step
-images. A model with blocking findings is not rendered.
+images. A model with blocking findings is not rendered. It also warns about weak
+joints: large groups of parts held to their section by few studs (`strength.ts`).
 
 The `pick_a_brick_list` MCP tool (`src/order/`) writes `<name>-pick-a-brick.csv`,
 the model's parts as LEGO element IDs for upload to LEGO Pick a Brick. Element

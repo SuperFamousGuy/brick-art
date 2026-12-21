@@ -9,6 +9,7 @@ import { checkModel, type Finding } from './check.ts';
 import type { GeometrySource } from './geometry.ts';
 import { layoutBooklet } from './layout.ts';
 import { closeupShotName, renderShots, stepDigits, stepShotName } from './render-steps.ts';
+import { strengthFindings } from './strength.ts';
 import { parseSteps, type Placement, type Step, type StepModel } from './steps.ts';
 
 export interface InstructionsResult {
@@ -114,6 +115,8 @@ export async function buildInstructions(opts: {
   const checked = opts.geometry !== null;
   const check = opts.geometry ? checkModel(model, opts.geometry) : null;
   const findings: Finding[] = check ? [...check.findings] : [];
+  // Loose parts have no joints to measure, so strength waits until everything connects.
+  if (check && !check.blocked) findings.push(...strengthFindings(model, opts.geometry!));
   const accepted = (check?.accepted ?? []).map((p) => ({ part: p.part, color: p.color, source: p.source }));
 
   addStepSizeFindings(model, findings);

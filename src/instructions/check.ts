@@ -2,7 +2,7 @@ import type { ConnectionType, Mat3, Vec3 } from '../types.ts';
 import { KNUCKLE, type GeometrySource, type PartGeom } from './geometry.ts';
 import type { Placement, StepModel } from './steps.ts';
 
-export type FindingKind = 'floating' | 'overlap' | 'off-grid' | 'unverified' | 'large-step';
+export type FindingKind = 'floating' | 'overlap' | 'off-grid' | 'unverified' | 'large-step' | 'weak-joint';
 export interface Finding {
   kind: FindingKind;
   blocking: boolean;          // true for floating, overlap, off-grid
@@ -32,10 +32,10 @@ const AXIAL = new Set([
 ]);
 const AXIAL_TYPES = new Set<ConnectionType>(['pin', 'pin_hole', 'axle', 'axle_hole', 'bar', 'bar_holder', 'clip']);
 
-interface Box { min: Vec3; max: Vec3 }
-interface Conn { type: ConnectionType; pos: Vec3; dir: Vec3; span: number; owner: Placed }
+export interface Box { min: Vec3; max: Vec3 }
+export interface Conn { type: ConnectionType; pos: Vec3; dir: Vec3; span: number; owner: Placed }
 /** A placement with its geometry resolved into the checking frame. */
-interface Placed {
+export interface Placed {
   p: Placement; geom: PartGeom | null; conns: Conn[] | null;
   box: Box | null;   // world AABB shrunk by POS_TOLERANCE, null without geometry
   hull: Box;         // world AABB, or the origin point without geometry
@@ -47,7 +47,7 @@ interface Placed {
 interface Knuckle { points: Vec3[]; box: Box }
 
 const BLOCKING: Record<FindingKind, boolean> = {
-  floating: true, overlap: true, 'off-grid': true, unverified: false, 'large-step': false,
+  floating: true, overlap: true, 'off-grid': true, unverified: false, 'large-step': false, 'weak-joint': false,
 };
 
 function apply(rot: Mat3, pos: Vec3, v: Vec3): Vec3 {
@@ -86,7 +86,7 @@ const shrink = (b: Box): Box => ({
   min: b.min.map((v) => v + POS_TOLERANCE) as Vec3,
   max: b.max.map((v) => v - POS_TOLERANCE) as Vec3,
 });
-const grown = (b: Box): Box => ({
+export const grown = (b: Box): Box => ({
   min: b.min.map((v) => v - POS_TOLERANCE) as Vec3,
   max: b.max.map((v) => v + POS_TOLERANCE) as Vec3,
 });
@@ -95,12 +95,12 @@ const intersects = (a: Box, b: Box) =>
   a.min[1] < b.max[1] && b.min[1] < a.max[1] &&
   a.min[2] < b.max[2] && b.min[2] < a.max[2];
 /** Touch or intersect within POS_TOLERANCE. */
-const touches = (a: Box, b: Box) =>
+export const touches = (a: Box, b: Box) =>
   a.min[0] <= b.max[0] + POS_TOLERANCE && b.min[0] <= a.max[0] + POS_TOLERANCE &&
   a.min[1] <= b.max[1] + POS_TOLERANCE && b.min[1] <= a.max[1] + POS_TOLERANCE &&
   a.min[2] <= b.max[2] + POS_TOLERANCE && b.min[2] <= a.max[2] + POS_TOLERANCE;
 const axisAligned = (rot: Mat3) => rot.every((v) => Math.abs(v) < 1e-6 || Math.abs(Math.abs(v) - 1) < 1e-6);
-const around = (v: Vec3, r: number): Box => ({ min: v.map((n) => n - r) as Vec3, max: v.map((n) => n + r) as Vec3 });
+export const around = (v: Vec3, r: number): Box => ({ min: v.map((n) => n - r) as Vec3, max: v.map((n) => n + r) as Vec3 });
 const center = (b: Box): Vec3 => [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
 
 /** Shrunk world boxes of every filled grid cell. */
@@ -191,7 +191,36 @@ export function findKnuckleClashes(parts: Placement[], geom: GeometrySource): [P
     placed.filter((o) => o !== q && knuckleHits(k, o)).map((o): [Placement, Placement] => [q.p, o.p])));
 }
 
-function resolve(p: Placement, geom: GeometrySource): Placed {
+/**
+ * True when two connection points join: compatible types and parallel directions, and either the
+ * points coincide, or (for an axial pair) the axes line up and the points sit at most AXIAL_REACH
+ * apart along them, or within both sliding spans for a long axle or bar.
+ */
+function connsJoin(a: Conn, b: Conn, geom: GeometrySource): boolean {
+  if (!geom.compatible(a.type, b.type) || !parallel(a.dir, b.dir)) return false;
+  const d = sub(a.pos, b.pos);
+  if (!AXIAL.has(`${a.type}|${b.type}`)) return norm(d) <= POS_TOLERANCE;
+  const { along, lateral } = split(d, b.dir);
+  return lateral <= POS_TOLERANCE && Math.abs(along) <= Math.max(AXIAL_REACH, a.span + b.span) + POS_TOLERANCE;
+}
+/** Search radius for partners of `a`, given the longest sliding span among placed points. */
+export const reach = (a: Conn, maxSpan: number) =>
+  AXIAL_TYPES.has(a.type) ? Math.max(AXIAL_REACH, a.span + maxSpan) + POS_TOLERANCE : POS_TOLERANCE;
+
+/**
+ * True when two parts mate at these connection points. An axial pair that joins is a mate (the pin
+ * sits inside the hole). Otherwise the points must touch and the parts sit on opposite sides of the
+ * connection plane. The side test rejects a part turned over into its mate, and works whether the
+ * data's mating directions are parallel or anti-parallel (the parts DB points studs and receptors
+ * outward, so a real mate is anti-parallel). Only both centres strictly on the same side rejects a mate.
+ */
+export function connsMate(a: Conn, b: Conn, geom: GeometrySource): boolean {
+  return connsJoin(a, b, geom) && (AXIAL.has(`${a.type}|${b.type}`)
+    || dot(sub(center(a.owner.hull), a.pos), a.dir) * dot(sub(center(b.owner.hull), a.pos), a.dir) <= SAME_SIDE_EPS);
+}
+
+/** A placement with its geometry, box, and connection points in the checking frame. */
+export function resolve(p: Placement, geom: GeometrySource): Placed {
   const g = geom.get(p.part);
   const q: Placed = {
     p, geom: g, conns: null,
@@ -215,7 +244,7 @@ interface StepUnits {
 }
 
 /** Buckets items by the grid cells their box touches, for neighbourhood queries. */
-class SpatialHash<T> {
+export class SpatialHash<T> {
   private cells = new Map<string, T[]>();
   private size: number;
   constructor(size: number) { this.size = size; }
@@ -243,7 +272,7 @@ class SpatialHash<T> {
 const fmt = (v: Vec3) => `(${v.map((n) => Math.round(n * 100) / 100).join(', ')})`;
 /** True when the part's own line was preceded by CONNECTED, not just a submodel it sits in. */
 const acceptedItself = (p: Placement) => p.accepted && !p.inherited;
-const named = (p: Placement) => `${p.part} (color ${p.color}) at ${fmt(p.pos)}`;
+export const named = (p: Placement) => `${p.part} (color ${p.color}) at ${fmt(p.pos)}`;
 
 /**
  * Checks every build step: each new part (or callout / insert group) must connect to the model
@@ -263,39 +292,14 @@ export function checkModel(model: StepModel, geom: GeometrySource): CheckResult 
     return f;
   };
 
-  /**
-   * True when two connection points join: compatible types and parallel directions, and either the
-   * points coincide, or (for an axial pair) the axes line up and the points sit at most AXIAL_REACH
-   * apart along them, or within both sliding spans for a long axle or bar.
-   */
-  const joins = (a: Conn, b: Conn) => {
-    if (!geom.compatible(a.type, b.type) || !parallel(a.dir, b.dir)) return false;
-    const d = sub(a.pos, b.pos);
-    if (!AXIAL.has(`${a.type}|${b.type}`)) return norm(d) <= POS_TOLERANCE;
-    const { along, lateral } = split(d, b.dir);
-    return lateral <= POS_TOLERANCE && Math.abs(along) <= axialLimit(a, b) + POS_TOLERANCE;
-  };
-  const axialLimit = (a: Conn, b: Conn) => Math.max(AXIAL_REACH, a.span + b.span);
-  /** Search radius for partners of `a`, given the longest sliding span among placed points. */
-  const reach = (a: Conn, maxSpan: number) =>
-    AXIAL_TYPES.has(a.type) ? Math.max(AXIAL_REACH, a.span + maxSpan) + POS_TOLERANCE : POS_TOLERANCE;
+  const joins = (a: Conn, b: Conn) => connsJoin(a, b, geom);
   const nearby = (a: Conn, b: Conn) => {
     if (!geom.compatible(a.type, b.type) || !parallel(a.dir, b.dir)) return false;
     const { along, lateral } = split(sub(a.pos, b.pos), b.dir);
     return Math.abs(along) <= POS_TOLERANCE && lateral < OFF_GRID_REACH;
   };
 
-  /**
-   * True when the two parts mate through a compatible connection with each other. An axial pair
-   * that joins is a mate (the pin sits inside the hole). Otherwise the points must touch and the
-   * parts sit on opposite sides of the connection plane. The side test rejects a part turned over
-   * into its mate, and works whether the data's mating directions are parallel or anti-parallel
-   * (the parts DB points studs and receptors outward, so a real mate is anti-parallel). Only both
-   * centres strictly on the same side rejects a mate.
-   */
-  const mated = (q: Placed, o: Placed) => !!q.conns && !!o.conns && q.conns.some((a) => o.conns!.some((b) =>
-    joins(a, b) && (AXIAL.has(`${a.type}|${b.type}`)
-      || dot(sub(center(q.hull), a.pos), a.dir) * dot(sub(center(o.hull), a.pos), a.dir) <= SAME_SIDE_EPS)));
+  const mated = (q: Placed, o: Placed) => !!q.conns && !!o.conns && q.conns.some((a) => o.conns!.some((b) => connsMate(a, b, geom)));
 
   /**
    * Classifies one colliding pair. Parts that mate with each other are exempt. With grids, a blocking
