@@ -194,7 +194,7 @@ body { margin: 0; font-family: "Helvetica Neue", Arial, sans-serif; color: #222;
 .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 0.06in; border-radius: 0 0 0.06in 0.06in; }
 .closeup { border: 0.02in solid #7d8c97; }
 .under { position: absolute; right: 0.06in; top: 0.05in; padding: 0.01in 0.07in; border-radius: 0.05in; background: #333; color: #fff; font-size: 0.13in; font-weight: 700; }
-.note { font-size: 0.145in; line-height: 0.2in; overflow: hidden; }
+.note { font-size: 0.145in; line-height: 0.2in; overflow: hidden; overflow-wrap: anywhere; }
 .callout .mini { border: 0.01in solid #e3d7b0; }
 .qty { position: absolute; font-weight: 800; font-size: 0.22in; }
 .mn { position: absolute; left: 0.03in; top: 0.02in; font-size: 0.16in; font-weight: 800; }

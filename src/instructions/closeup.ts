@@ -26,7 +26,8 @@ export function closeupColors(step: Step): CloseupColors {
   const added = [
     ...step.loose.map((p) => byGroup.get(`${p.part}\u0000${p.color}`)!),
     ...step.callouts.flatMap((c, i) => c.instances.flat().map(() => callouts[i]!)),
-    ...step.inserts.flatMap((c, i) => c.parts.map(() => inserts[i]!)),
+    // `parts` holds one copy of the sub-assembly; step.added has every copy.
+    ...step.inserts.flatMap((c, i) => new Array<string>(c.parts.length * c.quantity).fill(inserts[i]!)),
   ];
   return { loose, callouts, inserts, added };
 }

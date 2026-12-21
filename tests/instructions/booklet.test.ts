@@ -3,9 +3,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { addStepSizeFindings } from '../../src/instructions/build.ts';
+import type { Finding } from '../../src/instructions/check.ts';
 import { closeupColors } from '../../src/instructions/closeup.ts';
 import { bookletHtml } from '../../src/instructions/booklet-html.ts';
-import { planCell } from '../../src/instructions/cell-plan.ts';
+import { noteLines, planCell } from '../../src/instructions/cell-plan.ts';
 import { layoutBooklet } from '../../src/instructions/layout.ts';
 import { calloutShotName, closeupShotName, iconShotName, stepDigits, stepShotName, type ShotResult } from '../../src/instructions/render-steps.ts';
 import type { StepModel } from '../../src/instructions/steps.ts';
@@ -184,4 +186,21 @@ test('long step text gets the lines it needs and still fits the column', () => {
   const plan = planCell(step, 2);
   assert.ok(plan.note.h >= 1);
   assert.ok(plan.fits);
+});
+
+test('step text is never cut: every line is reserved, and text too long for a page blocks', () => {
+  const step = fakeStep(1);
+  step.text = 'word '.repeat(80).trim();                    // 10+ lines
+  const plan = planCell(step, 2);
+  assert.ok(noteLines(step.text) > 6);
+  assert.ok(plan.note.h >= noteLines(step.text) * 0.2);
+  assert.equal(noteLines('short text'), 1);
+  assert.ok(noteLines('x'.repeat(100)) >= 3);               // a long word wraps inside itself
+  assert.ok(build(fakeModel([section('test', [step])])).includes('overflow-wrap: anywhere'));
+  const long = fakeStep(2);
+  long.text = 'word '.repeat(600).trim();
+  assert.equal(planCell(long, 3).fits, false);
+  const findings: Finding[] = [];
+  addStepSizeFindings(fakeModel([section('test', [long])]), findings);
+  assert.deepEqual(findings.map((f) => [f.kind, f.blocking]), [['large-step', true]]);
 });

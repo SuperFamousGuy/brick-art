@@ -208,8 +208,11 @@ function placeCamera(f, W, H, closeup = false) {
   sun.updateMatrixWorld();
 }
 
-/** Pixels of each watched child [a, b) visible from the camera: an ID pass with flat unique colors. */
-function countVisible(entry, watch, W, H) {
+/**
+ * Pixels of each watched child [a, b) visible from the camera: an ID pass with flat unique colors.
+ * Earlier transparent parts don't hide anything, except in a close-up, which paints them solid grey.
+ */
+function countVisible(entry, watch, W, H, closeup = false) {
   const n = watch[1] - watch[0];
   const w = W * PR, h = H * PR;
   const target = new THREE.WebGLRenderTarget(w, h);
@@ -232,7 +235,7 @@ function countVisible(entry, watch, W, H) {
       if (o.isLineSegments) { touched.push([o, 'visible', o.visible]); o.visible = false; }
       else if (o.isMesh) {
         touched.push([o, 'material', o.material]);
-        if (mat === occluder && o.userData.transparent) { touched.push([o, 'visible', o.visible]); o.visible = false; }
+        if (!closeup && mat === occluder && o.userData.transparent) { touched.push([o, 'visible', o.visible]); o.visible = false; }
         o.material = mat;
       }
     });
@@ -394,7 +397,7 @@ for (const shot of job.shots) {
   if (shot.watch[1] > shot.watch[0]) {
     // In a close-up a sliver is as good as hidden: a part must fill at least 0.1% of the picture.
     const least = closeup ? W * PR * H * PR * 0.001 : 1;
-    countVisible(entry, shot.watch, W, H).forEach((count, k) => { if (count < least) hiddenParts.push(k); });
+    countVisible(entry, shot.watch, W, H, closeup).forEach((count, k) => { if (count < least) hiddenParts.push(k); });
   }
   await post('/result/' + encodeURIComponent(shot.name) + '.json', JSON.stringify({ marks, hiddenParts }));
 }

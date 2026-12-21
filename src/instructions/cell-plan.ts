@@ -21,10 +21,26 @@ const GAP = 0.08;
 const HEAD = 0.28;
 const BETWEEN = 0.1;
 const MIN_SCALE = 0.55;
-/** Step text: line height, and characters that surely fit a line. */
+/** Step text: line height, and the width of a line in average characters, with room to spare. */
 const NOTE_LINE = 0.2;
 const NOTE_CHARS = 38;
-const NOTE_MAX_LINES = 6;
+
+/** Lines the step text takes, wrapped at spaces and inside words longer than a line. */
+export function noteLines(text: string): number {
+  const width = (s: string) => [...s].reduce((n, c) => n + (c > '\u02ff' ? 2 : /[A-Z@%&mw]/.test(c) ? 1.5 : 1), 0);
+  let lines = 1;
+  let used = 0;
+  for (const word of text.trim().split(/\s+/)) {
+    const w = width(word);
+    if (used > 0 && used + 1 + w <= NOTE_CHARS) { used += 1 + w; continue; }
+    if (used > 0) lines++;
+    // Leave a character's width free at each break, since a wide one may not fit in what is left.
+    const extra = w > NOTE_CHARS ? Math.ceil(w / (NOTE_CHARS - 2)) - 1 : 0;
+    lines += extra;
+    used = w - extra * (NOTE_CHARS - 2);
+  }
+  return lines;
+}
 
 export interface Group { part: string; color: number; count: number }
 export interface CalloutBox {
@@ -83,7 +99,7 @@ export function planCell(step: Step, span: Span): CellPlan {
   }
   const img = { x: PAD, y: boxBottom, w: IMG_W, h: IMG_H };
   const closeup = { x: PAD, y: img.y + img.h + 0.1, w: IMG_W, h: IMG_H };
-  const note = { x: PAD, y: closeup.y + closeup.h + 0.06, w: IMG_W, h: step.text ? NOTE_LINE * Math.min(NOTE_MAX_LINES, Math.ceil(step.text.length / NOTE_CHARS)) + 0.02 : 0 };
+  const note = { x: PAD, y: closeup.y + closeup.h + 0.06, w: IMG_W, h: step.text ? NOTE_LINE * noteLines(step.text) + 0.02 : 0 };
   const under = note.y + note.h;
   const items: Item[] = [
     ...step.callouts.map((c, i): Item => ({

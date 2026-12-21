@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { parseSteps, type Placement } from '../../src/instructions/steps.ts';
+import { closeupColors } from '../../src/instructions/closeup.ts';
 import { flattenLdr, planShots, renderShots } from '../../src/instructions/render-steps.ts';
 import { findBrowser } from '../../src/render/browser.ts';
 import { ZipIndex } from '../../src/render/zip-index.ts';
@@ -154,6 +155,34 @@ test('renderShots fails when a placement does not load as its own part', { skip:
       renderShots({ model: parse(dir), outDir: join(dir, 'out'), stem: 'model', browser: browser!, library, modelDir: dir, sizes: SIZES, timeoutMs: 60_000 }),
       /2 loaded objects for 2 placed parts; not loaded as a part: prim\.dat/,
     );
+  } finally {
+    library.close();
+  }
+});
+
+test('close-up colours cover every copy of an inserted sub-assembly', () => {
+  const nine = Array.from({ length: 9 }, (_, i) => line(16, 40 * i, 0, 0, 'box.dat'));
+  const dir = write({
+    'model.ldr': [line(4, 0, 0, 0, 'box.dat'), '0 STEP', line(4, 0, -20, 0, 'a.ldr'), line(4, 0, -40, 0, 'a.ldr'), line(1, 0, -60, 0, 'b.ldr')],
+    'a.ldr': nine, 'b.ldr': nine,
+  });
+  const model = parse(dir);
+  const step = model.sections.at(-1)!.steps.at(-1)!;
+  assert.deepEqual(step.inserts.map((i) => i.quantity), [2, 1]);
+  const { added, inserts } = closeupColors(step);
+  assert.equal(added.length, step.added.length);
+  step.added.forEach((p, i) => assert.equal(added[i], p.color === 4 ? inserts[0] : inserts[1]));
+});
+
+test('a part behind a transparent one is hidden in the close-up, which paints it solid', { skip: noBrowser, timeout: 180_000 }, async () => {
+  const dir = write({ 'model.ldr': [line(47, 0, 0, 0, 'big.dat'), '0 STEP', line(1, 0, -20, 0, 'box.dat')] });
+  const library = ZipIndex.open(writeLibrary(dir), /^ldraw\//);
+  try {
+    const results = await renderShots({
+      model: parse(dir), outDir: join(dir, 'out'), stem: 'model', browser: browser!, library, modelDir: dir, sizes: SIZES,
+    });
+    assert.deepEqual(results.get('step-02')!.hiddenParts, []);
+    assert.deepEqual(results.get('closeup-02')!.hiddenParts, [0]);
   } finally {
     library.close();
   }

@@ -64,7 +64,7 @@ export function addStepSizeFindings(model: StepModel, findings: Finding[]): void
       const crowded = !planCell(step, 3).fits;
       const reasons = [
         ...(size > LARGE_STEP ? [`adds ${size} parts (more than ${LARGE_STEP})`] : []),
-        ...(crowded ? ['is too crowded to fit one page; split it into smaller steps or callouts'] : []),
+        ...(crowded ? ['is too crowded to fit one page; split it into smaller steps or callouts, or shorten its text'] : []),
       ];
       const first = step.added[0];
       if (reasons.length > 0 && first) {
