@@ -52,6 +52,12 @@ test('planShots frames the whole section', () => {
   assert.deepEqual(steps.map((s) => s.watch), [[0, 1], [1, 2], [2, 3]]);
   assert.ok(models.has(steps[0]!.model));
   assert.ok(steps.every((s) => s.width === 320 && s.height === 240));
+  // Each step also gets a close-up of only its new parts, from the same side.
+  const closeups = shots.filter((s) => s.name.startsWith('closeup-'));
+  assert.deepEqual(closeups.map((s) => s.name), ['closeup-01', 'closeup-02', 'closeup-03']);
+  assert.deepEqual(closeups.map((s) => s.frame), [[0, 1], [1, 2], [2, 3]]);
+  assert.deepEqual(closeups.map((s) => s.visible), [[0, 1], [0, 2], [0, 3]]);
+  assert.ok(closeups.every((s, i) => s.tint!.length === 1 && s.view.yaw === steps[i]!.view.yaw && s.view.pitch > 0));
 });
 
 test('planShots makes one icon per part and color', () => {
@@ -91,6 +97,7 @@ test('renderShots writes step PNGs and attach marks', { skip: noBrowser, timeout
       assert.equal(png.subarray(0, 8).toString('hex'), PNG_SIGNATURE);
       assert.equal(png.readUInt32BE(16), 640); // pixel ratio 2
       assert.equal(png.readUInt32BE(20), 480);
+      assert.ok(existsSync(join(outDir, `model-step-${n}-closeup.png`)));
     }
     const step2 = results.get('step-02')!;
     assert.equal(step2.png, join(outDir, 'model-step-02.png'));

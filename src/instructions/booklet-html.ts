@@ -5,8 +5,9 @@ import {
   BOX_W, BOX_X, COL_GAP, COL_W, ITEM_H, ITEM_W, PAD, ROW_GAP, ROW_H, STRIP_ITEM_H, STRIP_ITEM_W, planCell,
 } from './cell-plan.ts';
 import { PARTS_PER_PAGE, placeCells, type Cell, type Page } from './layout.ts';
+import { closeupColors } from './closeup.ts';
 import {
-  calloutShotName, DEFAULT_SHOT_SIZES, iconShotName, PIXEL_RATIO, stepDigits, stepShotName, type ShotResult,
+  calloutShotName, closeupShotName, DEFAULT_SHOT_SIZES, iconShotName, PIXEL_RATIO, stepDigits, stepShotName, type ShotResult,
 } from './render-steps.ts';
 import type { Section, Step, StepModel } from './steps.ts';
 
@@ -58,11 +59,12 @@ function stepCell(ctx: Ctx, step: Step, cell: Cell, at: { row: number; col: numb
   const parts: string[] = [];
   const over: string[] = [];
   const id = `a${step.number}`;
+  const tint = closeupColors(step);
 
   parts.push(`<div class="num" style="left:${n(PAD)}in;top:0">${step.number}</div>`);
   if (plan.groups.length > 0) {
-    const items = plan.groups.map((c) =>
-      `<div class="item" style="width:${n(ITEM_W)}in">${icon(ctx, c.part, c.color, ICON)}<span class="pq">${c.count}x</span></div>`).join('');
+    const items = plan.groups.map((c, i) =>
+      `<div class="item" style="width:${n(ITEM_W)}in;border-bottom-color:${tint.loose[i]!}">${icon(ctx, c.part, c.color, ICON)}<span class="pq">${c.count}x</span></div>`).join('');
     parts.push(box(BOX_X, 0.08, BOX_W, plan.partsBoxH, 'partsbox', items));
   }
 
@@ -72,11 +74,21 @@ function stepCell(ctx: Ctx, step: Step, cell: Cell, at: { row: number; col: numb
   const im = plan.img;
   parts.push(`<div class="stepimg" style="left:${n(im.x)}in;top:${n(im.y)}in;width:${n(im.w)}in;height:${n(im.h)}in">${img(shot, 'shot')}</div>`);
   if (step.rotated) parts.push(`<div class="rot" style="left:${n(im.x + im.w - 0.5)}in;top:${n(im.y + 0.05)}in">${ROTATE_ICON}</div>`);
+  // Close-up: the same step zoomed in, new parts in the colours of the bars in the parts box.
+  const cu = plan.closeup;
+  parts.push(`<div class="stepimg closeup" style="left:${n(cu.x)}in;top:${n(cu.y)}in;width:${n(cu.w)}in;height:${n(cu.h)}in">`
+    + `${img(ctx.shots.get(closeupShotName(step.number, ctx.digits)), 'shot')}${step.view.pitch < 0 ? '<span class="under">from below</span>' : ''}</div>`);
+  if (step.text) {
+    const t = plan.note;
+    parts.push(`<div class="note" style="left:${n(t.x)}in;top:${n(t.y)}in;width:${n(t.w)}in;height:${n(t.h)}in">${esc(step.text)}</div>`);
+  }
   const fit = Math.min(im.w / pw, im.h / ph);
   const shown = { w: pw * fit, h: ph * fit };
-  const origin = { x: im.x + (im.w - shown.w) / 2, y: im.y + (im.h - shown.h) / 2 };
+  // Callouts under the close-up point at it; callouts beside the step point at the step picture.
+  const target = plan.side ? im : cu;
+  const origin = { x: target.x + (target.w - shown.w) / 2, y: target.y + (target.h - shown.h) / 2 };
 
-  const attachMarks = shot?.marks ?? [];
+  const attachMarks = (plan.side ? shot : ctx.shots.get(closeupShotName(step.number, ctx.digits)))?.marks ?? [];
   let markIx = 0;
   for (const b of plan.boxes) {
     let inner = b.qty > 1 ? `<span class="qty" style="left:${n(b.gap)}in;top:0.02in">${b.qty}x</span>` : '';
@@ -98,7 +110,8 @@ function stepCell(ctx: Ctx, step: Step, cell: Cell, at: { row: number; col: numb
       const sec = ctx.model.sections.find((s) => s.id === step.inserts[b.i]!.sectionId);
       inner += `<div class="mini" style="left:${n(b.gap)}in;top:${n(b.gap + b.head)}in;width:${n(b.mw)}in;height:${n(b.mh)}in">${img(lastShot(ctx, sec), 'shot')}</div>`;
     }
-    parts.push(box(b.x, b.y, b.w, b.h, `callout${b.kind === 'insert' ? ' insert' : ''}`, inner));
+    const bar = `<span class="bar" style="background:${(b.kind === 'insert' ? tint.inserts : tint.callouts)[b.i]!}"></span>`;
+    parts.push(box(b.x, b.y, b.w, b.h, `callout${b.kind === 'insert' ? ' insert' : ''}`, inner + bar));
     if (b.kind === 'callout') {
       const count = step.callouts[b.i]!.attach.length;
       for (let j = 0; j < count; j++) {
@@ -135,6 +148,7 @@ function coverPage(ctx: Ctx, checked: boolean): string {
   return '<section class="page cover">'
     + `<div class="hero">${img(lastShot(ctx, main), 'shot')}</div>`
     + `<h1>${esc(ctx.model.title)}</h1><p class="meta">${ctx.model.totalParts} parts</p>`
+    + '<p class="key">Each step has a close-up of where its new parts go. The colours match the bars under the parts, not the real bricks. Grey is already built.</p>'
     + (checked ? '' : '<p class="warn">connections not checked</p>') + '</section>';
 }
 
@@ -168,6 +182,7 @@ body { margin: 0; font-family: "Helvetica Neue", Arial, sans-serif; color: #222;
 .num { font-size: 0.55in; font-weight: 800; line-height: 0.65in; }
 .partsbox { display: flex; flex-wrap: wrap; align-content: flex-start; padding: 0.05in; background: #fff7e0; border: 0.02in solid #c8b27a; border-radius: 0.06in; }
 .item { display: flex; flex-direction: column; align-items: center; height: ${ITEM_H}in; }
+.partsbox .item { border-bottom: 0.08in solid transparent; }
 .icon { object-fit: contain; }
 .pq { font-size: 0.15in; font-weight: 700; line-height: 0.18in; }
 .mini { position: absolute; }
@@ -176,6 +191,10 @@ body { margin: 0; font-family: "Helvetica Neue", Arial, sans-serif; color: #222;
 .stepimg, .mini { background: #fff; border-radius: 0.05in; overflow: hidden; }
 .shot { width: 100%; height: 100%; object-fit: contain; display: block; }
 .callout { background: #fff7e0; border: 0.02in solid #c8b27a; border-radius: 0.08in; }
+.bar { position: absolute; left: 0; right: 0; bottom: 0; height: 0.06in; border-radius: 0 0 0.06in 0.06in; }
+.closeup { border: 0.02in solid #7d8c97; }
+.under { position: absolute; right: 0.06in; top: 0.05in; padding: 0.01in 0.07in; border-radius: 0.05in; background: #333; color: #fff; font-size: 0.13in; font-weight: 700; }
+.note { font-size: 0.145in; line-height: 0.2in; overflow: hidden; }
 .callout .mini { border: 0.01in solid #e3d7b0; }
 .qty { position: absolute; font-weight: 800; font-size: 0.22in; }
 .mn { position: absolute; left: 0.03in; top: 0.02in; font-size: 0.16in; font-weight: 800; }
@@ -188,6 +207,7 @@ body { margin: 0; font-family: "Helvetica Neue", Arial, sans-serif; color: #222;
 .cover h1 { font-size: 0.5in; margin: 0.2in 0 0; }
 .divider h2 { font-size: 0.45in; margin: 0.2in 0 0; }
 .meta { font-size: 0.25in; margin: 0.05in 0 0; }
+.key { font-size: 0.17in; margin: 0.15in 0 0; max-width: 7in; color: #444; }
 .meta.big { font-size: 0.5in; font-weight: 800; }
 .warn { font-size: 0.2in; margin: 0.1in 0 0; color: #8a3b00; }
 .pgrid { display: grid; grid-template-columns: repeat(6, 1fr); grid-template-rows: repeat(4, 1fr); gap: 0.1in; height: 100%; }

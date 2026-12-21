@@ -44,7 +44,8 @@ const scene = new THREE.Scene();
 const background = new THREE.Color(BG);
 const black = new THREE.Color(0, 0, 0);
 scene.background = background;
-scene.add(new THREE.HemisphereLight(0xffffff, 0x8c8c8c, 2.2));
+const sky = new THREE.HemisphereLight(0xffffff, 0x8c8c8c, 2.2);
+scene.add(sky);
 const sun = new THREE.DirectionalLight(0xffffff, 1.5);
 scene.add(sun, sun.target);
 
@@ -114,9 +115,15 @@ async function loadModel(name) {
 
 const cam = new THREE.PerspectiveCamera(FOV, 1, 1, 1000);
 
-/** Camera position for a view of children [a, b) at aspect W/H, using page.html's fit loop. */
-function fit(entry, frame, view, W, H) {
-  const key = `${frame[0]},${frame[1]}|${view.yaw},${view.pitch}|${W}x${H}`;
+/** Space kept around a close-up's new parts, in LDU, so the builder can see what they attach to. */
+const CLOSEUP_PAD = 50;
+
+/**
+ * Camera position for a view of children [a, b) at aspect W/H, using page.html's fit loop. With
+ * `around`, a range of shown children, the frame is widened by CLOSEUP_PAD where that model goes on.
+ */
+function fit(entry, frame, view, W, H, around = null) {
+  const key = `${frame[0]},${frame[1]}|${around}|${view.yaw},${view.pitch}|${W}x${H}`;
   const cachedFit = (entry.fits ??= new Map()).get(key);
   if (cachedFit) return cachedFit;
   // Frame the parts' own boxes, not the corners of one box around them all, which stick out far
@@ -129,6 +136,13 @@ function fit(entry, frame, view, W, H) {
     if (part.isEmpty()) continue;
     box.union(part);
     for (const x of [part.min.x, part.max.x]) for (const y of [part.min.y, part.max.y]) for (const z of [part.min.z, part.max.z]) corners.push(new THREE.Vector3(x, y, z));
+  }
+  if (around && !box.isEmpty()) {
+    const shown = new THREE.Box3();
+    for (let i = around[0]; i < around[1]; i++) shown.expandByObject(entry.group.children[i]);
+    box.expandByScalar(CLOSEUP_PAD).intersect(shown);
+    corners.length = 0;
+    for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) corners.push(new THREE.Vector3(x, y, z));
   }
   if (box.isEmpty()) {
     box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(20, 20, 20));
@@ -171,11 +185,12 @@ function fit(entry, frame, view, W, H) {
   return result;
 }
 
-function placeCamera(f, W, H) {
+function placeCamera(f, W, H, closeup = false) {
   cam.aspect = W / H;
   cam.position.copy(f.center).addScaledVector(f.dir, f.dist);
   cam.lookAt(f.center);
-  cam.near = Math.max(f.dist - f.radius * 2, 0.5);
+  // The rest of the model can reach far in front of a close-up's new parts: don't clip it.
+  cam.near = closeup ? Math.max(f.dist * 0.05, 0.5) : Math.max(f.dist - f.radius * 2, 0.5);
   cam.far = f.dist + f.radius * 50;
   cam.updateProjectionMatrix();
   cam.updateMatrixWorld();
@@ -186,6 +201,9 @@ function placeCamera(f, W, H) {
   const left = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), flatDir).normalize();
   sun.target.position.copy(f.center);
   sun.position.copy(f.center).addScaledVector(flatDir, f.radius * 3).addScaledVector(left, f.radius * 2).add(new THREE.Vector3(0, f.radius * 4, 0));
+  // A close-up from below is lit from the camera's side, or its undersides would be nearly black.
+  sky.groundColor.set(closeup ? 0xffffff : 0x8c8c8c);
+  if (closeup) sun.position.copy(f.center).addScaledVector(f.dir, f.radius * 4).addScaledVector(left, f.radius * 2);
   sun.target.updateMatrixWorld();
   sun.updateMatrixWorld();
 }
@@ -308,7 +326,7 @@ const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 quadScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), outlineMaterial));
 
 /** Renders the shot to the canvas: color, then outlines from part IDs and normals. */
-function renderOutlined(entry, W, H) {
+function renderOutlined(entry, W, H, closeup = false) {
   const w = W * PR, h = H * PR;
   const color = new THREE.WebGLRenderTarget(w, h, { samples: 4, type: THREE.HalfFloatType });
   const ids = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
@@ -321,9 +339,30 @@ function renderOutlined(entry, W, H) {
   const u = outlineMaterial.uniforms;
   u.tColor.value = color.texture; u.tId.value = ids.texture; u.tNormal.value = normals.texture;
   u.texel.value.set(1 / w, 1 / h);
-  u.radius.value = outlineRadius(w);
+  u.radius.value = closeup ? Math.max(1, w / 960) : outlineRadius(w);
   renderer.render(quadScene, quadCam);
   color.dispose(); ids.dispose(); normals.dispose();
+}
+
+const tints = new Map();
+const tintMaterial = (color) => {
+  let m = tints.get(color);
+  if (!m) {
+    m = new THREE.MeshLambertMaterial({ color: new THREE.Color(color), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    tints.set(color, m);
+  }
+  return m;
+};
+const BUILT = '#c9c9c9';
+
+/** Paints the shot's new parts in their tints and every other part grey; returns the undo. */
+function paint(entry, shot) {
+  const touched = [];
+  entry.group.children.forEach((child, i) => {
+    const mat = tintMaterial(shot.tint[i - shot.watch[0]] ?? BUILT);
+    child.traverse((o) => { if (o.isMesh) { touched.push([o, o.material]); o.material = mat; } });
+  });
+  return () => { for (const [o, m] of touched) o.material = m; };
 }
 
 let current = null;
@@ -337,9 +376,12 @@ for (const shot of job.shots) {
   const { width: W, height: H } = shot;
   renderer.setSize(W, H);
   entry.group.children.forEach((child, i) => { child.visible = i >= shot.visible[0] && i < shot.visible[1]; });
-  placeCamera(fit(entry, shot.frame, shot.view, W, H), W, H);
+  const closeup = Boolean(shot.tint);
+  placeCamera(fit(entry, shot.frame, shot.view, W, H, closeup ? shot.visible : null), W, H, closeup);
 
-  renderOutlined(entry, W, H);
+  const unpaint = closeup ? paint(entry, shot) : () => {};
+  renderOutlined(entry, W, H, closeup);
+  unpaint();
   const blob = await new Promise((resolve) => renderer.domElement.toBlob(resolve, 'image/png'));
   if (!blob) throw new Error(`could not encode ${shot.name}.png`);
   await post('/result/' + encodeURIComponent(shot.name) + '.png', blob);
@@ -350,7 +392,9 @@ for (const shot of job.shots) {
   });
   const hiddenParts = [];
   if (shot.watch[1] > shot.watch[0]) {
-    countVisible(entry, shot.watch, W, H).forEach((count, k) => { if (count === 0) hiddenParts.push(k); });
+    // In a close-up a sliver is as good as hidden: a part must fill at least 0.1% of the picture.
+    const least = closeup ? W * PR * H * PR * 0.001 : 1;
+    countVisible(entry, shot.watch, W, H).forEach((count, k) => { if (count < least) hiddenParts.push(k); });
   }
   await post('/result/' + encodeURIComponent(shot.name) + '.json', JSON.stringify({ marks, hiddenParts }));
 }

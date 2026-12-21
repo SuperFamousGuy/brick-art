@@ -19,7 +19,9 @@ file (4) only after the user approves:
 2. **Step-by-step instruction manual.** An ordered build sequence a person can
    follow, where each step adds a small set of parts to the model built so
    far. Delivered as a LEGO-style PDF booklet (`<name>-instructions.pdf`) with
-   one `<name>-step-NN.png` image per step, made by `render_instructions`.
+   one `<name>-step-NN.png` image per step and a colour-coded
+   `<name>-step-NN-closeup.png` of where its new parts go, made by
+   `render_instructions`.
 3. **Rendered images.** Studio-lit PNGs of the fully built model, front and
    three-quarter, made by the `render_model` tool from the official 3D shape of
    every part. Fall back to an SVG drawing only when rendering is unavailable.

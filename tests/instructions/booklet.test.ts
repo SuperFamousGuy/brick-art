@@ -3,10 +3,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { closeupColors } from '../../src/instructions/closeup.ts';
 import { bookletHtml } from '../../src/instructions/booklet-html.ts';
 import { planCell } from '../../src/instructions/cell-plan.ts';
 import { layoutBooklet } from '../../src/instructions/layout.ts';
-import { calloutShotName, iconShotName, stepDigits, stepShotName, type ShotResult } from '../../src/instructions/render-steps.ts';
+import { calloutShotName, closeupShotName, iconShotName, stepDigits, stepShotName, type ShotResult } from '../../src/instructions/render-steps.ts';
 import type { StepModel } from '../../src/instructions/steps.ts';
 import { findBrowser } from '../../src/render/browser.ts';
 import { printToPdf } from '../../src/render/pdf.ts';
@@ -23,6 +24,7 @@ function shotsFor(model: StepModel): Map<string, ShotResult> {
   const digits = stepDigits(model);
   for (const s of model.sections) {
     for (const step of s.steps) {
+      add(closeupShotName(step.number, digits), step.callouts.flatMap((c) => c.attach.map((): [number, number] => [700, 500])));
       add(stepShotName(step.number, digits), step.callouts.flatMap((c) => c.attach.map((): [number, number] => [700, 500])));
       step.callouts.forEach((c, ci) => c.miniSteps.forEach((_, mi) => add(calloutShotName(step.number, digits, ci + 1, mi + 1))));
     }
@@ -34,14 +36,15 @@ const names = new Map([[4, 'Red <b>']]);
 const build = (model: StepModel, checked = true) =>
   bookletHtml({ model, pages: layoutBooklet(model), shots: shotsFor(model), checked, colorNames: names });
 
-test('bookletHtml has every step number and no step text', () => {
+test('bookletHtml has every step number and escapes the step text', () => {
   const steps = Array.from({ length: 8 }, (_, i) => fakeStep(i + 1, { callouts: i === 2 ? 1 : 0 }));
-  steps[0]!.text = 'secret instruction';
+  steps[0]!.text = 'Press <these> on';
   const model = fakeModel([section('test', steps)]);
   const html = build(model);
   for (let n = 1; n <= 8; n++) assert.ok(html.includes(`>${n}<`), `step ${n}`);
   assert.ok(!html.includes('0 //'));
-  assert.ok(!html.includes('secret instruction'));
+  assert.ok(html.includes('Press &lt;these&gt; on'));
+  assert.ok(!html.includes('<these>'));
   assert.ok(!/lego/i.test(html));
 });
 
@@ -109,7 +112,7 @@ test('a crowded step gets a whole page and its content fits the cell', () => {
   assert.equal(planCell(step, 4).fits, false);
   const model = fakeModel([section('test', [step, fakeStep(2)])]);
   const pages = layoutBooklet(model).filter((p) => p.kind === 'steps');
-  assert.deepEqual(pages.map((p) => p.cells!.map((c) => [c.step, c.span])), [[[1, 3]], [[2, 1]]]);
+  assert.deepEqual(pages.map((p) => p.cells!.map((c) => [c.step, c.span])), [[[1, 3]], [[2, 2]]]);
   const plan = planCell(step, 3);
   assert.ok(plan.fits);
   assert.ok(plan.bottom + 0.1 <= plan.h);
@@ -149,12 +152,36 @@ test('an attach mark outside the picture is clamped to its edge', () => {
   const step = fakeStep(1, { callouts: 1 });
   const model = fakeModel([section('test', [step])]);
   const shots = shotsFor(model);
-  const name = stepShotName(1, stepDigits(model));
+  const name = closeupShotName(1, stepDigits(model));
   shots.set(name, { ...shots.get(name)!, marks: [[99999, -500]] });
   const html = bookletHtml({ model, pages: layoutBooklet(model), shots, checked: true, colorNames: names });
   const m = /<line class="arrow" x1="[^"]+" y1="[^"]+" x2="([^"]+)" y2="([^"]+)"/.exec(html)!;
-  const im = planCell(step, 2).img;
+  const im = planCell(step, 2).closeup;
   const [x2, y2] = [Number(m[1]), Number(m[2])];
   assert.ok(x2 <= im.x + im.w + 1e-6 && x2 >= im.x, `x2 ${x2}`);
   assert.ok(y2 >= im.y - 1e-6 && y2 <= im.y + im.h, `y2 ${y2}`);
+});
+
+test('each step shows its close-up, with bars in the close-up colours under its parts', () => {
+  const step = fakeStep(1, { loose: 3 });
+  step.loose[1]!.part = '3002.dat';
+  const colors = closeupColors(step);
+  assert.equal(colors.loose.length, 2);
+  assert.notEqual(colors.loose[0], colors.loose[1]);
+  assert.deepEqual(colors.added.slice(0, 3), [colors.loose[0], colors.loose[1], colors.loose[0]]);
+  const html = build(fakeModel([section('test', [step])]));
+  assert.ok(html.includes('closeup-01.png'));
+  for (const c of colors.loose) assert.ok(html.includes(`border-bottom-color:${c}`));
+  assert.ok(!html.includes('from below<'));
+  step.view = { yaw: -35, pitch: -30 };
+  assert.ok(build(fakeModel([section('test', [step])])).includes('from below<'));
+});
+
+test('long step text gets the lines it needs and still fits the column', () => {
+  const step = fakeStep(1, { loose: 8 });
+  step.loose.forEach((p, i) => { p.part = `300${i}.dat`; });
+  step.text = 'x'.repeat(190);
+  const plan = planCell(step, 2);
+  assert.ok(plan.note.h >= 1);
+  assert.ok(plan.fits);
 });

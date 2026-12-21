@@ -8,7 +8,7 @@ import { planCell } from './cell-plan.ts';
 import { checkModel, type Finding } from './check.ts';
 import type { GeometrySource } from './geometry.ts';
 import { layoutBooklet } from './layout.ts';
-import { renderShots, stepDigits, stepShotName } from './render-steps.ts';
+import { closeupShotName, renderShots, stepDigits, stepShotName } from './render-steps.ts';
 import { parseSteps, type Placement, type Step, type StepModel } from './steps.ts';
 
 export interface InstructionsResult {
@@ -29,6 +29,7 @@ export interface InstructionsResult {
  */
 export interface StepRow {
   number: number; section: string; sectionQuantity: number; text: string | null; png: string | null;
+  closeup: string | null;                  // the same step zoomed in, new parts colour-coded
   parts: { part: string; color: number; colorName: string | null; count: number }[];
   inserts: { section: string; quantity: number }[];
 }
@@ -90,6 +91,7 @@ export function stepRows(model: StepModel, colorNames: Map<number, string>, shot
     return {
       number: step.number, section: section.id, sectionQuantity: section.quantity, text: step.text,
       png: shots?.get(stepShotName(step.number, digits))?.png ?? null,
+      closeup: shots?.get(closeupShotName(step.number, digits))?.png ?? null,
       parts: [...counts.values()],
       inserts: step.inserts.map((i) => ({ section: i.sectionId, quantity: i.quantity })),
     };
@@ -134,6 +136,12 @@ export async function buildInstructions(opts: {
       for (const i of shots.get(stepShotName(step.number, digits))?.hiddenParts ?? []) {
         const p = step.added[i];
         if (p && i < limit) findings.push(finding('unverified', section.id, step.number, p, 'new part is hidden from the camera'));
+      }
+      // Callouts have their own pictures, so only loose parts must stand out in the close-up.
+      const hidden = new Set(shots.get(stepShotName(step.number, digits))?.hiddenParts ?? []);
+      for (const i of shots.get(closeupShotName(step.number, digits))?.hiddenParts ?? []) {
+        const p = step.added[i];
+        if (p && i < step.loose.length && !hidden.has(i)) findings.push(finding('unverified', section.id, step.number, p, 'new part is hard to see in the close-up'));
       }
     }
   }

@@ -13,7 +13,7 @@ export const IMG_H = IMG_W * 0.75;
 export const BOX_X = 0.95;
 export const BOX_W = COL_W - BOX_X - PAD;
 export const ITEM_W = 0.52;
-export const ITEM_H = 0.6;
+export const ITEM_H = 0.64;
 /** A callout's parts strip: one instance's parts, smaller than the step's parts box. */
 export const STRIP_ITEM_W = 0.42;
 export const STRIP_ITEM_H = 0.48;
@@ -21,6 +21,10 @@ const GAP = 0.08;
 const HEAD = 0.28;
 const BETWEEN = 0.1;
 const MIN_SCALE = 0.55;
+/** Step text: line height, and characters that surely fit a line. */
+const NOTE_LINE = 0.2;
+const NOTE_CHARS = 38;
+const NOTE_MAX_LINES = 6;
 
 export interface Group { part: string; color: number; count: number }
 export interface CalloutBox {
@@ -32,6 +36,8 @@ export interface CalloutBox {
 export interface CellPlan {
   w: number; h: number; groups: Group[]; partsBoxH: number;
   img: { x: number; y: number; w: number; h: number };
+  closeup: { x: number; y: number; w: number; h: number };   // the colour-coded close-up, under the image
+  note: { x: number; y: number; w: number; h: number };      // the step text, under the close-up
   boxes: CalloutBox[]; side: boolean; bottom: number; fits: boolean;
 }
 
@@ -64,7 +70,7 @@ export function groupParts(parts: Placement[]): Group[] {
 
 interface Item { kind: 'callout' | 'insert'; i: number; qty: number; n: number; groups: Group[] }
 
-/** Lays out one step's parts box, image, and callout boxes in a cell, shrinking callout images (and gaps) until they fit. */
+/** Lays out one step's parts box, image, close-up, text, and callout boxes in a cell, shrinking callout images (and gaps) until they fit. */
 export function planCell(step: Step, span: Span): CellPlan {
   const { w, h } = cellSize(span);
   const groups = groupLoose(step);
@@ -76,6 +82,9 @@ export function planCell(step: Step, span: Span): CellPlan {
     boxBottom = Math.max(boxBottom, 0.08 + partsBoxH + 0.08);
   }
   const img = { x: PAD, y: boxBottom, w: IMG_W, h: IMG_H };
+  const closeup = { x: PAD, y: img.y + img.h + 0.1, w: IMG_W, h: IMG_H };
+  const note = { x: PAD, y: closeup.y + closeup.h + 0.06, w: IMG_W, h: step.text ? NOTE_LINE * Math.min(NOTE_MAX_LINES, Math.ceil(step.text.length / NOTE_CHARS)) + 0.02 : 0 };
+  const under = note.y + note.h;
   const items: Item[] = [
     ...step.callouts.map((c, i): Item => ({
       kind: 'callout', i, qty: c.quantity, n: Math.max(1, c.miniSteps.length), groups: groupParts(c.instances[0] ?? c.miniSteps.flat()),
@@ -86,7 +95,7 @@ export function planCell(step: Step, span: Span): CellPlan {
   const lanes = span === 3 ? 2 : 1;
   const colW = side ? (w - COL_W - 0.1 - 0.1 * lanes) / lanes : IMG_W;
   const x0 = side ? COL_W + 0.1 : PAD;
-  const top0 = side ? 0.1 : img.y + img.h + 0.12;
+  const top0 = side ? 0.1 : under + 0.12;
   const avail = h - top0 - PAD;
 
   /** `extra` widens each callout's mini-step grid by that many columns (fewer, smaller rows). */
@@ -131,6 +140,6 @@ export function planCell(step: Step, span: Span): CellPlan {
     x: x0 + lane * (colW + 0.1), y, w: colW, h: d.bh, mw: d.mw, mh: d.mh, head: d.head, gap: d.gap,
     groups: it.groups, strip: d.strip,
   }));
-  const bottom = Math.max(img.y + img.h, items.length ? top0 + arr.used : 0);
-  return { w, h, groups, partsBoxH, img, boxes, side, bottom, fits: bottom + PAD <= h + 1e-6 };
+  const bottom = Math.max(under, items.length ? top0 + arr.used : 0);
+  return { w, h, groups, partsBoxH, img, closeup, note, boxes, side, bottom, fits: bottom + PAD <= h + 1e-6 };
 }

@@ -6,7 +6,7 @@ import { fakeModel, fakeStep, section } from '../helpers/fake-steps.ts';
 
 test('layout puts the cover first and parts last', () => {
   const m = fakeModel([section('test', Array.from({ length: 7 }, (_, i) => fakeStep(i + 1)))]);
-  assert.deepEqual(layoutBooklet(m).map((p) => p.kind), ['cover', 'steps', 'steps', 'parts']);
+  assert.deepEqual(layoutBooklet(m).map((p) => p.kind), ['cover', 'steps', 'steps', 'steps', 'parts']);
 });
 
 test('big steps span two slots and never split', () => {
@@ -16,9 +16,9 @@ test('big steps span two slots and never split', () => {
   assert.deepEqual(pages[0]!.cells!.map((c) => c.span), [2, 2, 2]);
 });
 
-test('more than four loose parts takes two slots', () => {
+test('every step takes a full column, for its picture and close-up', () => {
   const pages = layoutBooklet(fakeModel([section('test', [fakeStep(1, { loose: 5 }), fakeStep(2, { loose: 4 })])]));
-  assert.deepEqual(pages[1]!.cells!.map((c) => c.span), [2, 1]);
+  assert.deepEqual(pages[1]!.cells!.map((c) => c.span), [2, 2]);
 });
 
 test('a step that does not fit in order starts the next page', () => {
@@ -45,7 +45,7 @@ function tallStep(number: number) {
 test('a step too tall for a column takes two columns and shares its page', () => {
   const steps = [fakeStep(1, { callouts: 1 }), tallStep(2), fakeStep(3)];
   const pages = layoutBooklet(fakeModel([section('test', steps)])).filter((p) => p.kind === 'steps');
-  assert.deepEqual(pages.map((p) => p.cells!.map((c) => [c.step, c.span])), [[[1, 2], [2, 4]], [[3, 1]]]);
+  assert.deepEqual(pages.map((p) => p.cells!.map((c) => [c.step, c.span])), [[[1, 2], [2, 4]], [[3, 2]]]);
 });
 
 test('placeCells puts a two-column cell in two free columns', () => {
