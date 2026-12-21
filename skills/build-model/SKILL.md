@@ -190,6 +190,11 @@ size. The totals must match the `render_model` tally.
 - **Blocked.** Findings of kind `floating`, `overlap`, and `off-grid` block the build.
   The status is `blocked`, no PDF is written, and any PDF from an earlier run is
   removed. Fix each one in the `.ldr` file and run the tool again.
+- **Hinge knuckles.** The knuckle of a locking (click) hinge stands about half a plate above
+  its plate, past the plate's end. Leave the space over and around it open, or let it stick
+  out past the bricks above. A part in the way is an `overlap` finding that names the
+  knuckle, even when the two parts share a stud or the sub-assembly is accepted. Some hinge
+  parts have no hinge data and are not checked, so look at those yourself.
 - **Floating clusters.** A `floating` (or `off-grid`) finding covers one cluster: the
   parts of one step that connect to each other but not to the model. Its message gives
   the part count, up to 5 parts with color and position, and either "first joins the

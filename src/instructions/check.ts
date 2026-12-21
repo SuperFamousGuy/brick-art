@@ -1,5 +1,5 @@
 import type { ConnectionType, Mat3, Vec3 } from '../types.ts';
-import type { GeometrySource, PartGeom } from './geometry.ts';
+import { KNUCKLE, type GeometrySource, type PartGeom } from './geometry.ts';
 import type { Placement, StepModel } from './steps.ts';
 
 export type FindingKind = 'floating' | 'overlap' | 'off-grid' | 'unverified' | 'large-step';
@@ -23,6 +23,7 @@ const OFF_GRID_REACH = 20;          // LDU, lateral reach of an off-grid near mi
 const PARALLEL = 0.99;
 const SAME_SIDE_EPS = 1e-6;          // LDU², centre-side product above this = same side of a mate
 const CELL: Vec3 = [20, 8, 20];
+const STUD_H = 4;                    // LDU, height of a stud
 const CLUSTER_LIST = 5;             // parts named in a floating finding
 /** Connection pairs that join along an axis: the points may sit apart along it, as a pin's middle sits off a hole's centre. */
 const AXIAL = new Set([
@@ -39,7 +40,11 @@ interface Placed {
   box: Box | null;   // world AABB shrunk by POS_TOLERANCE, null without geometry
   hull: Box;         // world AABB, or the origin point without geometry
   cells?: Box[];
+  body?: Box[];
+  knuckles: Knuckle[];
 }
+/** `points` spread over the knuckle, from its axis to just inside its surface. */
+interface Knuckle { points: Vec3[]; box: Box }
 
 const BLOCKING: Record<FindingKind, boolean> = {
   floating: true, overlap: true, 'off-grid': true, unverified: false, 'large-step': false,
@@ -113,12 +118,84 @@ function cellBoxes(q: Placed): Box[] {
   return out;
 }
 
+/**
+ * Filled cells of a part in its own frame, cut to its body: a grid cell can reach past the part's
+ * bounds, and the grid's top layer holds the studs. Without a grid, the body box.
+ */
+function bodyBoxes(q: Placed): Box[] {
+  if (q.body) return q.body;
+  const { grid, bounds, connections } = q.geom!;
+  const studs = (connections ?? []).filter((c) => c.type === 'stud' && c.direction[1] < -PARALLEL).map((c) => c.position[1]);
+  const topStud = Math.min(...studs);
+  const min: Vec3 = [...bounds.min];
+  if (studs.length > 0 && Math.abs(topStud - STUD_H - min[1]) <= 1) min[1] = topStud;
+  const cells: Box[] = grid
+    ? grid.flatMap((layer, y) => layer.flatMap((row, z) => row.flatMap((filled, x) => {
+        if (!filled) return [];
+        const lo: Vec3 = [bounds.min[0] + x * CELL[0], bounds.min[1] + y * CELL[1], bounds.min[2] + z * CELL[2]];
+        return [{ min: lo, max: [lo[0] + CELL[0], lo[1] + CELL[1], lo[2] + CELL[2]] as Vec3 }];
+      })))
+    : [{ min: bounds.min, max: bounds.max }];
+  q.body = cells.map((c) => shrink({
+    min: c.min.map((v, k) => Math.max(v, min[k]!)) as Vec3,
+    max: c.max.map((v, k) => Math.min(v, bounds.max[k]!)) as Vec3,
+  })).filter((c) => c.min.every((v, k) => v < c.max[k]!));
+  return q.body;
+}
+
+/** A part's knuckle in the checking frame. */
+function placeKnuckle(p: Placement, k: { position: Vec3; direction: Vec3 }): Knuckle {
+  const pos = apply(p.rot, p.pos, k.position);
+  const n = norm(k.direction);
+  const dir = turn(p.rot, k.direction.map((v) => v / n) as Vec3);
+  const side: Vec3 = Math.abs(dir[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const u = cross(dir, side).map((v, _, a) => v / norm(a as Vec3)) as Vec3;
+  const w = cross(dir, u);
+  const r = KNUCKLE.radius - POS_TOLERANCE;
+  const h = KNUCKLE.half - POS_TOLERANCE;
+  const points: Vec3[] = [];
+  for (const along of [-h, -h / 2, 0, h / 2, h]) {
+    for (const rad of [0, r / 2, r]) {
+      for (let i = 0; i < (rad === 0 ? 1 : 24); i++) {
+        const a = i * Math.PI / 12;
+        points.push([0, 1, 2].map((c) => pos[c]! + along * dir[c]! + rad * (Math.cos(a) * u[c]! + Math.sin(a) * w[c]!)) as Vec3);
+      }
+    }
+  }
+  const reach = Math.hypot(KNUCKLE.radius, KNUCKLE.half);
+  return { points, box: around(pos, reach) };
+}
+
+/**
+ * True when a hinge knuckle runs into a part's body. Other hinge parts are left out: one of them is
+ * the knuckle's own other half, and not all of them have the data to tell which.
+ */
+function knuckleHits(k: Knuckle, o: Placed): boolean {
+  if (!o.box || o.geom!.hinged || !intersects(k.box, o.box)) return false;
+  const [a, b, c, d, e, f, g, h, i] = o.p.rot;
+  const inverse: Mat3 = [a, d, g, b, e, h, c, f, i];
+  const cells = bodyBoxes(o);
+  return k.points.some((v) => {
+    const q = turn(inverse, sub(v, o.p.pos));
+    return cells.some((m) => q.every((x, n) => x > m.min[n]! && x < m.max[n]!));
+  });
+}
+
+/** Pairs of (hinge part, part its knuckle runs into) in one finished group of placements. */
+export function findKnuckleClashes(parts: Placement[], geom: GeometrySource): [Placement, Placement][] {
+  const placed = parts.map((p) => resolve(p, geom));
+  return placed.flatMap((q) => q.knuckles.flatMap((k) =>
+    placed.filter((o) => o !== q && knuckleHits(k, o)).map((o): [Placement, Placement] => [q.p, o.p])));
+}
+
 function resolve(p: Placement, geom: GeometrySource): Placed {
   const g = geom.get(p.part);
   const q: Placed = {
     p, geom: g, conns: null,
     box: g ? shrink(worldBox(p.rot, p.pos, g.bounds.min, g.bounds.max)) : null,
     hull: g ? worldBox(p.rot, p.pos, g.bounds.min, g.bounds.max) : { min: p.pos, max: p.pos },
+    knuckles: (g?.knuckles ?? []).map((k) => placeKnuckle(p, k)),
   };
   q.conns = g?.connections?.map((c) => ({
     type: c.type, pos: apply(p.rot, p.pos, c.position), dir: turn(p.rot, c.direction), span: c.span ?? 0, owner: q,
@@ -263,13 +340,23 @@ export function checkModel(model: StepModel, geom: GeometrySource): CheckResult 
       // Per-part overlap with everything placed earlier, including earlier units of this step (but
       // not members of the same unit).
       for (const u of units) {
-        // A group accepted on its own reference line is exempt from these outside overlaps too; its
-        // parts were checked against each other in its own steps.
+        // A group accepted on its own reference line is exempt from these outside overlaps too, except
+        // for hinge knuckles; its parts were checked against each other in its own steps.
         const groupAccepted = step.free[u.i] && u.i >= step.loose;
         for (const q of u.members) {
           if (q.p.accepted) { if (collect.has(q.p)) accepted.add(q.p); continue; }
-          if (!q.box || groupAccepted) continue;
+          if (!q.box) continue;
           for (const o of solids.query(q.box)) {
+            // Checked even for parts that share a stud and for accepted groups: neither makes room for a knuckle.
+            const hinge = o.p.accepted ? null
+              : q.knuckles.some((k) => knuckleHits(k, o)) ? q : o.knuckles.some((k) => knuckleHits(k, q)) ? o : null;
+            if (hinge) {
+              report('overlap', section, step.number, q.p, hinge === q
+                ? `has a hinge knuckle that runs into ${named(o.p)}; a knuckle stands about half a plate above its plate, so leave that space open`
+                : `runs into the hinge knuckle of ${named(o.p)}; a knuckle stands about half a plate above its plate, so leave that space open`);
+              continue;
+            }
+            if (groupAccepted) continue;
             const kind = overlap(q, o);
             if (kind === 'overlap') report('overlap', section, step.number, q.p, `overlaps ${named(o.p)}`);
             if (kind === 'possible') report('unverified', section, step.number, q.p, `has a possible overlap with ${named(o.p)}, sharing less than half the smaller part's grid cells`);
