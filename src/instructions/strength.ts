@@ -33,9 +33,11 @@ function volume(g: PartGeom | null): number {
   return g.bounds.max.reduce((n, v, k) => n * (v - g.bounds.min[k]!), 1) / CELL_VOLUME;
 }
 
-/** True when a stud of `a` stands inside `b`, so the two must fit together somehow. */
-function studInside(a: Placed, b: Placed): boolean {
-  return (a.conns ?? []).some((c) => c.type === 'stud'
+const studKey = (c: Conn) => c.pos.map(Math.round).join();
+
+/** True when a stud of `a` that is not in `matched` stands inside `b`, so the two must fit together there somehow. */
+function studInside(a: Placed, b: Placed, matched: Set<string> | undefined): boolean {
+  return (a.conns ?? []).some((c) => c.type === 'stud' && !matched?.has(studKey(c))
     && c.pos.every((v, k) => { const tip = v + 2 * c.dir[k]!; return tip > b.hull.min[k]! && tip < b.hull.max[k]!; }));
 }
 
@@ -91,13 +93,14 @@ export function weakJoints(parts: Placement[], solid: Placement[][], geom: Geome
   const rigid = new Union(n);
   for (const g of solid) for (const p of g) rigid.join(ofPart.get(p)!, ofPart.get(g[0]!)!);
 
-  const unmatched: [number, number][] = [];   // touching pairs, to look for joints the data misses
+  const touching: [number, number][] = [];   // to look for studs the data has no socket for
   // Studs between each pair of parts. A stud counts once per pair, however many of the
   // partner's connection points it meets.
   const studs = new Map<string, { a: number; b: number; at: Set<string> }>();
   const points = new SpatialHash<Conn>(20);
   const bodies = new SpatialHash<Placed>(40);
-  const maxSpan = Math.max(0, ...placed.flatMap((q) => (q.conns ?? []).map((c) => c.span)));
+  let maxSpan = 0;
+  for (const q of placed) for (const c of q.conns ?? []) maxSpan = Math.max(maxSpan, c.span);
   placed.forEach((q, i) => {
     for (const c of q.conns ?? []) {
       for (const o of points.query(around(c.pos, reach(c, maxSpan)))) {
@@ -107,7 +110,7 @@ export function weakJoints(parts: Placement[], solid: Placement[][], geom: Geome
         if (!stud) { rigid.join(i, j); continue; }
         const key = `${j}|${i}`;
         const pair = studs.get(key) ?? { a: j, b: i, at: new Set<string>() };
-        pair.at.add(stud.pos.map(Math.round).join());
+        pair.at.add(studKey(stud));
         studs.set(key, pair);
       }
     }
@@ -117,14 +120,18 @@ export function weakJoints(parts: Placement[], solid: Placement[][], geom: Geome
         if (!touches(q.hull, o.hull)) continue;
         const j = index.get(o)!;
         if (!q.conns || !o.conns || (q.geom.hinged && o.geom!.hinged)) rigid.join(i, j);
-        else if (!studs.has(`${j}|${i}`)) unmatched.push([i, j]);
+        else touching.push([i, j]);
       }
       bodies.add(q, q.hull);
     }
   });
 
   // A stud inside a part that has no socket recorded for it: the joint is there, its strength unknown.
-  for (const [i, j] of unmatched) if (studInside(placed[i]!, placed[j]!) || studInside(placed[j]!, placed[i]!)) rigid.join(i, j);
+  // That holds even when the pair's other studs are matched: sockets can be recorded for part of a joint.
+  for (const [i, j] of touching) {
+    const matched = studs.get(`${j}|${i}`)?.at;
+    if (studInside(placed[i]!, placed[j]!, matched) || studInside(placed[j]!, placed[i]!, matched)) rigid.join(i, j);
+  }
 
   // More studs than this carry even half of the section, so stronger joints need no search.
   const whole = weight.reduce((x, y) => x + y, 0);

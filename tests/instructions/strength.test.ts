@@ -55,6 +55,20 @@ test('a joint the data cannot measure is not reported', () => {
   }
 });
 
+test('a joint with sockets recorded for only some of its studs is not reported', () => {
+  // The part has a socket for one of the two studs it covers on each tower; the others are inside it all the same.
+  const whole = brick(2);
+  const partial: PartGeom = { ...whole, connections: whole.connections!.filter((c) => c.type === 'stud' || c.position[2] < 0) };
+  const source: GeometrySource = { ...geom, get: (p) => (p === 'partial.dat' ? partial : geom.get(p)) };
+  assert.deepEqual(weakJoints([...tower(0), ...tower(80), at('partial.dat', 60, 10)], [], source), []);
+});
+
+test('a section with a very large number of connection points is measured', () => {
+  const points = Array.from({ length: 200_000 }, (_, i) => ({ type: 'stud' as const, position: [i * 20, 0, 0] as Vec3, direction: [0, -1, 0] as Vec3 }));
+  const source: GeometrySource = { ...geom, get: (p) => (p === 'huge.dat' ? { ...brick(2), connections: points } : geom.get(p)) };
+  assert.deepEqual(weakJoints([at('huge.dat', 0, 0)], [], source), []);
+});
+
 test('stacks that nothing joins are left to the connection check', () => {
   assert.deepEqual(weakJoints([...tower(0), ...tower(200)], [], geom), []);
 });
