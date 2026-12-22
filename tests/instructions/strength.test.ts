@@ -69,6 +69,16 @@ test('a section with a very large number of connection points is measured', () =
   assert.deepEqual(weakJoints([at('huge.dat', 0, 0)], [], source), []);
 });
 
+test('a weak joint in a ring is found, though every single brick comes off more easily', () => {
+  // 16 bricks, each on 2 studs of the next: any half of the ring is held by 4 studs in all.
+  const ring = [[0, 0], [60, 1], [120, 0], [180, 1], [240, 2], [180, 3], [240, 4], [180, 5], [120, 6], [60, 5], [0, 6], [-60, 5], [-120, 4], [-60, 3], [-120, 2], [-60, 1]]
+    .map(([x, layer]) => at('b4.dat', x!, layer!));
+  const [j, ...more] = weakJoints(ring, [], geom);
+  assert.equal(more.length, 0);
+  assert.equal(j!.studs, 4);
+  assert.ok(j!.group.length >= 7 && j!.group.length <= 8, `${j!.group.length} bricks`);
+});
+
 test('stacks that nothing joins are left to the connection check', () => {
   assert.deepEqual(weakJoints([...tower(0), ...tower(200)], [], geom), []);
 });
@@ -93,4 +103,11 @@ test('a finding warns without blocking, and names the section, the joint and the
 test('an inserted sub-assembly counts as one piece: its own joints are checked in its own section', () => {
   const sub = [...tower(0), ...tower(80), at('b2.dat', 60, 10)];
   assert.deepEqual(strengthFindings(model(['main', [step(1, [], sub)]]), geom), []);
+});
+
+test('a joint built over several steps is reported at the step that adds its last part', () => {
+  const [low, high] = [at('b2.dat', 60, 10), at('b2.dat', 60, -1)];
+  const [f] = strengthFindings(model(['main', [step(1, tower(0)), step(2, tower(80)), step(3, [low]), step(4, [at('b2.dat', 200, 0)]), step(5, [high])]]), geom);
+  assert.match(f!.message, /by only 4 studs/);
+  assert.equal(f!.step, 5);
 });
