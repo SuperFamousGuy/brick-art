@@ -36,7 +36,8 @@ The LDraw model file is the source of truth. Write it first, render it with
 4. **Write the model.** Create a folder named after the model in the current working
    directory (for example `./lighthouse/`), and write `<name>.ldr` there. See
    "LDraw model format". Write the `0 STEP` lines and step text now, so phase 2 can
-   use the file as it is.
+   use the file as it is. Build it strong: stagger the seams from layer to layer, and join
+   each large section to the next with plates at more than one height, never one plate.
 5. **Render.** Call `render_model` with the absolute path of the `.ldr` file. It
    writes `<name>-front.png` and `<name>-angle.png` next to the model and returns
    their paths, plus a tally of every part and color the file places.
@@ -211,6 +212,14 @@ size. The totals must match the `render_model` tally.
   reference does. Use it only after
   you check in the render that the part really attaches, and tell the user which parts
   you accepted (the `accepted` list names them).
+- **Weak joints.** Connected is not the same as strong. A `weak-joint` finding names a large
+  group of parts that only a few studs hold to the rest of its section, often all on one
+  plate. It does not block, but treat it as a defect in the design: add plates that cross
+  the joint, then run the tool again. Leave one only where the section is meant to lift off,
+  such as a roof, and tell the user. The usual cause is a stack of layers with their seams in
+  the same place, so stagger the seams from layer to layer as in a brick wall. The check
+  counts studs only. It cannot judge hinges, pins, clips, or clutch, so say so when a large
+  section hangs on a hinge.
 - **Hidden parts.** An `unverified` finding whose message ends "new part is hidden from
   the camera" is a defect, not a note: that step's picture lists a part it does not
   show, and a builder cannot follow it. Don't dismiss these as harmless, even when the
