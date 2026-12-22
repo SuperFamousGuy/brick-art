@@ -23,7 +23,7 @@ export interface Joint {
   studs: number;
   load: number;               // volume of the smaller side per stud
   hub: Placement | null;      // the one part every stud of the joint sits on, if there is one
-  at: Placement;              // a part of the joint, for the finding's position
+  at: Placement;              // the part that carries the most of the joint's studs: the hub, if there is one
   ends: Placement[];          // every part the joint's studs run between
 }
 
@@ -199,11 +199,13 @@ export function weakJoints(parts: Placement[], solid: Placement[][], geom: Geome
       // When both ends of a single pair qualify, the connector is the one with fewer studs in all.
       const grip = (i: number) => [...studs.values()].reduce((k, e) => k + (e.a === i || e.b === i ? e.at.size : 0), 0);
       const hub = [cut[0]!.a, cut[0]!.b].filter((i) => cut.every((e) => e.a === i || e.b === i)).sort((x, y) => grip(x) - grip(y))[0];
-      const widest = cut.reduce((x, y) => (y.at.size > x.at.size ? y : x));
+      const carried = new Map<number, number>();   // studs of the joint on each part
+      for (const e of cut) for (const i of [e.a, e.b]) carried.set(i, (carried.get(i) ?? 0) + e.at.size);
+      const most = [...carried].reduce((x, y) => (y[1] > x[1] ? y : x))[0];
       out.push({ side: group, joint: {
         group: inside.map((i) => parts[i]!), total: n, studs: count, load: size / count,
-        hub: hub === undefined ? null : parts[hub]!, at: parts[hub ?? widest.a]!,
-        ends: [...new Set(cut.flatMap((e) => [e.a, e.b]))].map((i) => parts[i]!),
+        hub: hub === undefined ? null : parts[hub]!, at: parts[hub ?? most]!,
+        ends: [...carried.keys()].map((i) => parts[i]!),
       } });
     }
     return out;

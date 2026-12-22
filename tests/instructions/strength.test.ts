@@ -79,6 +79,19 @@ test('a weak joint in a ring is found, though every single brick comes off more 
   assert.ok(j!.group.length >= 7 && j!.group.length <= 8, `${j!.group.length} bricks`);
 });
 
+test('without one shared part, a joint is placed at the part that carries the most studs in all', () => {
+  // `most` stands on two bricks by 4 studs each; the largest single connection, 6 studs, is elsewhere.
+  const rows = (from: number, n: number) => Array.from({ length: n }, (_, i) => (i % 2 ? [-120, 40, 200] : [-40, 120]).map((x) => at('b8.dat', x, from + i))).flat();
+  const most = at('b4.dat', 0, 9);
+  const [j] = weakJoints([
+    ...rows(0, 8), at('b4.dat', -40, 8), at('b4.dat', 40, 8), at('b4.dat', 160, 8),
+    most, at('b4.dat', 140, 9), ...rows(10, 8),
+  ], [], geom);
+  assert.equal(j!.studs, 14);
+  assert.equal(j!.hub, null);
+  assert.equal(j!.at, most);
+});
+
 test('stacks that nothing joins are left to the connection check', () => {
   assert.deepEqual(weakJoints([...tower(0), ...tower(200)], [], geom), []);
 });
